@@ -93,11 +93,10 @@ public class PolarisRefreshAffectedContextRefresher extends PolarisConfigPropert
 				break;
 			}
 		}
+		// The Polaris property source already contains these changes before Spring takes its refresh snapshot.
+		context.publishEvent(new EnvironmentChangeEvent(context, changeKeys));
 		if (needRefreshContext) {
 			contextRefresher.refresh();
-		}
-		else {
-			context.publishEvent(new EnvironmentChangeEvent(context, changeKeys));
 		}
 	}
 
