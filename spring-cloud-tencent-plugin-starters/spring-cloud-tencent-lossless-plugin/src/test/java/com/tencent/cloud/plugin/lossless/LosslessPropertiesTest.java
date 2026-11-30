@@ -18,23 +18,59 @@
 package com.tencent.cloud.plugin.lossless;
 
 import com.tencent.cloud.plugin.lossless.config.LosslessProperties;
+import com.tencent.cloud.plugin.lossless.extension.OfflineCallbackFailureMode;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
  * Test for {@link LosslessProperties}.
  *
- * @author Shedfree Wu
+ * @author evelynwei
  */
-public class LosslessPropertiesTest {
+@DisplayName("LosslessProperties")
+class LosslessPropertiesTest {
 
+	/**
+	 * Verify offline callback defaults and bound values.
+	 */
+	@DisplayName("test offline callback properties")
 	@Test
-	void testGetAndSet() {
-		LosslessProperties polarisStatProperties = new LosslessProperties();
+	void testOfflineCallbackProperties() {
+		// Arrange
+		LosslessProperties properties = new LosslessProperties();
 
-		// healthCheckPath
-		polarisStatProperties.setHealthCheckPath("/xxx");
-		assertThat(polarisStatProperties.getHealthCheckPath()).isEqualTo("/xxx");
+		// Act and assert
+		assertThat(properties.isOfflineCallbackEnabled()).isTrue();
+		assertThat(properties.getOfflineCallbackTotalTimeout()).isEqualTo(20000);
+		assertThat(properties.getOfflineCallbackFailureMode()).isEqualTo(OfflineCallbackFailureMode.CONTINUE);
+
+		// Act
+		properties.setOfflineCallbackEnabled(false);
+		properties.setOfflineCallbackTotalTimeout(1000);
+		properties.setOfflineCallbackFailureMode(OfflineCallbackFailureMode.ABORT);
+
+		// Assert
+		assertThat(properties.isOfflineCallbackEnabled()).isFalse();
+		assertThat(properties.getOfflineCallbackTotalTimeout()).isEqualTo(1000);
+		assertThat(properties.getOfflineCallbackFailureMode()).isEqualTo(OfflineCallbackFailureMode.ABORT);
+	}
+
+	/**
+	 * Verify invalid offline callback values are rejected.
+	 */
+	@DisplayName("test invalid offline callback properties")
+	@Test
+	void testInvalidOfflineCallbackProperties() {
+		// Arrange
+		LosslessProperties properties = new LosslessProperties();
+
+		// Act and assert
+		assertThatThrownBy(() -> properties.setOfflineCallbackTotalTimeout(0))
+				.isInstanceOf(IllegalArgumentException.class);
+		assertThatThrownBy(() -> properties.setOfflineCallbackFailureMode(null))
+				.isInstanceOf(IllegalArgumentException.class);
 	}
 }

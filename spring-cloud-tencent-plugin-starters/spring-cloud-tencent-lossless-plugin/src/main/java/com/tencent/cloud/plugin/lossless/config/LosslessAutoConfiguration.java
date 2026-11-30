@@ -20,11 +20,14 @@ package com.tencent.cloud.plugin.lossless.config;
 import java.util.List;
 
 import com.tencent.cloud.plugin.lossless.LosslessRegistryAspect;
+import com.tencent.cloud.plugin.lossless.extension.LosslessOfflineCallback;
+import com.tencent.cloud.plugin.lossless.extension.LosslessOfflineCallbackRunner;
 import com.tencent.cloud.polaris.context.ConditionalOnPolarisEnabled;
 import com.tencent.cloud.polaris.context.PolarisSDKContextManager;
 import com.tencent.cloud.polaris.context.config.PolarisContextProperties;
 import com.tencent.cloud.rpc.enhancement.transformer.RegistrationTransformer;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.cloud.client.serviceregistry.Registration;
 import org.springframework.cloud.client.serviceregistry.ServiceRegistry;
@@ -44,9 +47,17 @@ public class LosslessAutoConfiguration {
 
 	@Bean
 	@ConditionalOnMissingBean
+	public LosslessOfflineCallbackRunner losslessOfflineCallbackRunner(
+			ObjectProvider<LosslessOfflineCallback> callbackProvider, LosslessProperties losslessProperties) {
+		return new LosslessOfflineCallbackRunner(callbackProvider, losslessProperties);
+	}
+
+	@Bean
+	@ConditionalOnMissingBean
 	public LosslessRegistryAspect losslessRegistryAspect(
 			List<ServiceRegistry> serviceRegistryList, List<Registration> registrationList, List<RegistrationTransformer> registrationTransformerList,
-			PolarisContextProperties properties, LosslessProperties losslessProperties, PolarisSDKContextManager polarisSDKContextManager) {
+			PolarisContextProperties properties, LosslessProperties losslessProperties, PolarisSDKContextManager polarisSDKContextManager,
+			LosslessOfflineCallbackRunner callbackRunner) {
 
 		ServiceRegistry targetServiceRegistry = serviceRegistryList.size() > 0 ? serviceRegistryList.get(0) : null;
 		Registration targetRegistration = registrationList.size() > 0 ? registrationList.get(0) : null;
@@ -74,7 +85,7 @@ public class LosslessAutoConfiguration {
 			}
 		}
 		return new LosslessRegistryAspect(targetServiceRegistry, targetRegistration, properties, losslessProperties,
-				polarisSDKContextManager, targetRegistrationTransformer);
+				polarisSDKContextManager, targetRegistrationTransformer, callbackRunner);
 	}
 
 }
