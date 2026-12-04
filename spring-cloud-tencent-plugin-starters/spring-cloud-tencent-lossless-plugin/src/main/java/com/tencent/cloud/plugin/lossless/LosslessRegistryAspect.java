@@ -18,6 +18,7 @@
 package com.tencent.cloud.plugin.lossless;
 
 import com.tencent.cloud.plugin.lossless.config.LosslessProperties;
+import com.tencent.cloud.plugin.lossless.extension.LosslessOfflineCallbackRunner;
 import com.tencent.cloud.polaris.context.PolarisSDKContextManager;
 import com.tencent.cloud.polaris.context.config.PolarisContextProperties;
 import com.tencent.cloud.rpc.enhancement.transformer.RegistrationTransformer;
@@ -51,15 +52,19 @@ public class LosslessRegistryAspect {
 
 	private PolarisContextProperties properties;
 
+	private LosslessOfflineCallbackRunner callbackRunner;
+
 	public LosslessRegistryAspect(ServiceRegistry<Registration> serviceRegistry, Registration registration,
 			PolarisContextProperties properties, LosslessProperties losslessProperties,
-			PolarisSDKContextManager polarisSDKContextManager, RegistrationTransformer registrationTransformer) {
+			PolarisSDKContextManager polarisSDKContextManager, RegistrationTransformer registrationTransformer,
+			LosslessOfflineCallbackRunner callbackRunner) {
 		this.serviceRegistry = serviceRegistry;
 		this.registration = registration;
 		this.losslessProperties = losslessProperties;
 		this.polarisSDKContextManager = polarisSDKContextManager;
 		this.registrationTransformer = registrationTransformer;
 		this.properties = properties;
+		this.callbackRunner = callbackRunner;
 	}
 
 	@Pointcut("execution(public * org.springframework.cloud.client.serviceregistry.ServiceRegistry.register(..))")
@@ -82,7 +87,10 @@ public class LosslessRegistryAspect {
 		BaseInstance instance = getBaseInstance(registration, registrationTransformer);
 
 		Runnable registerAction = () -> executeJoinPoint(joinPoint);
-		Runnable deregisterAction = () -> serviceRegistry.deregister(registration);
+		Runnable deregisterAction = () -> {
+			callbackRunner.run(registration, instance);
+			serviceRegistry.deregister(registration);
+		};
 		HttpLosslessActionProvider losslessActionProvider =
 				new HttpLosslessActionProvider(registerAction, deregisterAction, registration.getPort(),
 						instance, polarisSDKContextManager.getSDKContext().getExtensions());
