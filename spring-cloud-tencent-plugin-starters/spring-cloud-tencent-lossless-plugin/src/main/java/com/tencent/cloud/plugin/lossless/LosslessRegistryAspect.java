@@ -88,7 +88,7 @@ public class LosslessRegistryAspect {
 
 		Runnable registerAction = () -> executeJoinPoint(joinPoint);
 		Runnable deregisterAction = () -> {
-			callbackRunner.run(registration);
+			callbackRunner.run(registration, instance);
 			serviceRegistry.deregister(registration);
 		};
 		HttpLosslessActionProvider losslessActionProvider =

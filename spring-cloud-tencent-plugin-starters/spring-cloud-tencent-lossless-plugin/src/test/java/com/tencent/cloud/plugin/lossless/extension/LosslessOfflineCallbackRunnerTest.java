@@ -17,20 +17,30 @@
 
 package com.tencent.cloud.plugin.lossless.extension;
 
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import com.tencent.cloud.plugin.lossless.config.LosslessProperties;
+import com.tencent.polaris.api.pojo.BaseInstance;
+import com.tencent.polaris.api.pojo.DefaultInstance;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.MockedStatic;
 
 import org.springframework.beans.factory.support.DefaultListableBeanFactory;
 import org.springframework.cloud.client.serviceregistry.Registration;
 import org.springframework.core.Ordered;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.CALLS_REAL_METHODS;
+import static org.mockito.Mockito.mockStatic;
 
 /**
  * Test for {@link LosslessOfflineCallbackRunner}.
@@ -56,7 +66,7 @@ class LosslessOfflineCallbackRunnerTest {
 		properties.setOfflineCallbackEnabled(false);
 
 		// Act
-		runner.run(registration());
+		runner.run(registration(), instance());
 
 		// Assert
 		assertThat(runner.hasCallbacks()).isTrue();
@@ -78,10 +88,35 @@ class LosslessOfflineCallbackRunnerTest {
 				beanFactory.getBeanProvider(LosslessOfflineCallback.class), new LosslessProperties());
 
 		// Act
-		runner.run(registration());
+		runner.run(registration(), instance());
 
 		// Assert
 		assertThat(names).containsExactly("first", "second");
+	}
+
+	/**
+	 * Verify the callback receives the identity used by the SDK.
+	 */
+	@DisplayName("test callback instance identity")
+	@Test
+	void testCallbackInstanceIdentity() {
+		// Arrange
+		AtomicReference<LosslessOfflineContext> received = new AtomicReference<>();
+		DefaultListableBeanFactory beanFactory = new DefaultListableBeanFactory();
+		beanFactory.registerSingleton("callback", (LosslessOfflineCallback) received::set);
+		LosslessOfflineCallbackRunner runner = new LosslessOfflineCallbackRunner(
+				beanFactory.getBeanProvider(LosslessOfflineCallback.class), new LosslessProperties());
+
+		// Act
+		runner.run(registration(), instance());
+
+		// Assert
+		LosslessOfflineContext context = received.get();
+		assertThat(context.getNamespace()).isEqualTo("test-namespace");
+		assertThat(context.getService()).isEqualTo("transformed-callee");
+		assertThat(context.getHost()).isEqualTo("127.0.0.1");
+		assertThat(context.getPort()).isEqualTo(48091);
+		assertThat(context.getMetadata()).containsEntry("zone", "test");
 	}
 
 	/**
@@ -101,7 +136,7 @@ class LosslessOfflineCallbackRunnerTest {
 				beanFactory.getBeanProvider(LosslessOfflineCallback.class), new LosslessProperties());
 
 		// Act
-		runner.run(registration());
+		runner.run(registration(), instance());
 
 		// Assert
 		assertThat(calls.get()).isEqualTo(1);
@@ -126,10 +161,67 @@ class LosslessOfflineCallbackRunnerTest {
 				beanFactory.getBeanProvider(LosslessOfflineCallback.class), properties);
 
 		// Act and assert
-		assertThatThrownBy(() -> runner.run(registration()))
+		assertThatThrownBy(() -> runner.run(registration(), instance()))
 				.isInstanceOf(IllegalStateException.class)
 				.hasMessage("Lossless offline callback failed.");
 		assertThat(calls.get()).isZero();
+	}
+
+	/**
+	 * Verify continue mode skips pending callbacks when the failure uses up the budget.
+	 */
+	@DisplayName("test continue after callback timeout")
+	@Test
+	void testContinueAfterCallbackTimeout() {
+		// Arrange
+		Instant startedAt = Instant.EPOCH;
+		Instant deadline = startedAt.plusMillis(100);
+		AtomicReference<Instant> now = new AtomicReference<>(startedAt);
+		AtomicInteger calls = new AtomicInteger();
+		DefaultListableBeanFactory beanFactory = new DefaultListableBeanFactory();
+		beanFactory.registerSingleton("failing", (LosslessOfflineCallback) context -> {
+			now.set(deadline);
+			throw new IllegalStateException("callback failure");
+		});
+		beanFactory.registerSingleton("following", (LosslessOfflineCallback) context -> calls.incrementAndGet());
+		LosslessProperties properties = new LosslessProperties();
+		properties.setOfflineCallbackTotalTimeout(100);
+		LosslessOfflineCallbackRunner runner = new LosslessOfflineCallbackRunner(
+				beanFactory.getBeanProvider(LosslessOfflineCallback.class), properties);
+
+		// Act and assert
+		try (MockedStatic<Instant> clock = mockStatic(Instant.class, CALLS_REAL_METHODS)) {
+			clock.when(Instant::now).thenAnswer(invocation -> now.get());
+			assertThatCode(() -> runner.run(registration(), instance())).doesNotThrowAnyException();
+		}
+		assertThat(calls.get()).isZero();
+	}
+
+	/**
+	 * Verify abort mode checks the timeout after the final callback returns.
+	 */
+	@DisplayName("test abort after final callback timeout")
+	@Test
+	void testAbortAfterFinalCallbackTimeout() {
+		// Arrange
+		Instant startedAt = Instant.EPOCH;
+		Instant deadline = startedAt.plusMillis(100);
+		AtomicReference<Instant> now = new AtomicReference<>(startedAt);
+		DefaultListableBeanFactory beanFactory = new DefaultListableBeanFactory();
+		beanFactory.registerSingleton("slow", (LosslessOfflineCallback) context -> now.set(deadline));
+		LosslessProperties properties = new LosslessProperties();
+		properties.setOfflineCallbackTotalTimeout(100);
+		properties.setOfflineCallbackFailureMode(OfflineCallbackFailureMode.ABORT);
+		LosslessOfflineCallbackRunner runner = new LosslessOfflineCallbackRunner(
+				beanFactory.getBeanProvider(LosslessOfflineCallback.class), properties);
+
+		// Act and assert
+		try (MockedStatic<Instant> clock = mockStatic(Instant.class, CALLS_REAL_METHODS)) {
+			clock.when(Instant::now).thenAnswer(invocation -> now.get());
+			assertThatThrownBy(() -> runner.run(registration(), instance()))
+					.isInstanceOf(IllegalStateException.class)
+					.hasMessage("Lossless offline callbacks exceeded the total timeout.");
+		}
 	}
 
 	/**
@@ -150,8 +242,35 @@ class LosslessOfflineCallbackRunnerTest {
 				beanFactory.getBeanProvider(LosslessOfflineCallback.class), properties);
 
 		// Act and assert
-		assertThatThrownBy(() -> runner.run(registration()))
+		assertThatThrownBy(() -> runner.run(registration(), instance()))
 				.hasRootCauseInstanceOf(UnsupportedOperationException.class);
+	}
+
+	/**
+	 * Verify the context retains metadata when its source changes.
+	 */
+	@DisplayName("test callback metadata snapshot")
+	@Test
+	void testCallbackMetadataSnapshot() {
+		// Arrange
+		Map<String, String> metadata = new HashMap<>(Map.of("zone", "test"));
+		LosslessOfflineContext context = new LosslessOfflineContext("test-namespace", "lossless-callee",
+				"127.0.0.1", 48090, metadata, Instant.EPOCH, Instant.EPOCH.plusSeconds(1));
+
+		// Act
+		metadata.put("zone", "changed");
+
+		// Assert
+		assertThat(context.getMetadata()).containsEntry("zone", "test");
+	}
+
+	private static BaseInstance instance() {
+		DefaultInstance instance = new DefaultInstance();
+		instance.setNamespace("test-namespace");
+		instance.setService("transformed-callee");
+		instance.setHost("127.0.0.1");
+		instance.setPort(48091);
+		return instance;
 	}
 
 	private static Registration registration() {

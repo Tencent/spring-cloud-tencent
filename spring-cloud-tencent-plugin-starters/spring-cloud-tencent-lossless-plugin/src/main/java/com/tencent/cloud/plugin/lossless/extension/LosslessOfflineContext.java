@@ -19,6 +19,7 @@ package com.tencent.cloud.plugin.lossless.extension;
 
 import java.time.Instant;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.Map;
 
 /**
@@ -48,7 +49,7 @@ public final class LosslessOfflineContext {
 		this.service = service;
 		this.host = host;
 		this.port = port;
-		this.metadata = metadata == null ? Map.of() : Collections.unmodifiableMap(metadata);
+		this.metadata = metadata == null ? Map.of() : Collections.unmodifiableMap(new HashMap<>(metadata));
 		this.startedAt = startedAt;
 		this.deadline = deadline;
 	}

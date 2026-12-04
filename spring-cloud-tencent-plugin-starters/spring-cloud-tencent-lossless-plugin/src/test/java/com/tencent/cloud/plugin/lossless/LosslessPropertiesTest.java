@@ -34,6 +34,19 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 class LosslessPropertiesTest {
 
 	/**
+	 * Verify the health check path property.
+	 */
+	@DisplayName("test health check path")
+	@Test
+	void testGetAndSet() {
+		LosslessProperties properties = new LosslessProperties();
+
+		properties.setHealthCheckPath("/xxx");
+
+		assertThat(properties.getHealthCheckPath()).isEqualTo("/xxx");
+	}
+
+	/**
 	 * Verify offline callback defaults and bound values.
 	 */
 	@DisplayName("test offline callback properties")

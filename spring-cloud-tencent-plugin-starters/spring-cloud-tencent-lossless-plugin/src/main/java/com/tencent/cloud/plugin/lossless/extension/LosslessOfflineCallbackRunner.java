@@ -18,11 +18,10 @@
 package com.tencent.cloud.plugin.lossless.extension;
 
 import java.time.Instant;
-import java.util.Collections;
 import java.util.List;
-import java.util.Map;
 
 import com.tencent.cloud.plugin.lossless.config.LosslessProperties;
+import com.tencent.polaris.api.pojo.BaseInstance;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -52,7 +51,7 @@ public final class LosslessOfflineCallbackRunner {
 		return !callbackProvider.orderedStream().toList().isEmpty();
 	}
 
-	public void run(Registration registration) {
+	public void run(Registration registration, BaseInstance instance) {
 		if (!properties.isOfflineCallbackEnabled()) {
 			return;
 		}
@@ -62,17 +61,16 @@ public final class LosslessOfflineCallbackRunner {
 		}
 		Instant startedAt = Instant.now();
 		Instant deadline = startedAt.plusMillis(properties.getOfflineCallbackTotalTimeout());
-		Map<String, String> metadata = registration.getMetadata() == null
-				? Map.of() : Collections.unmodifiableMap(new java.util.HashMap<>(registration.getMetadata()));
-		LosslessOfflineContext context = new LosslessOfflineContext(registration.getServiceId(),
-				registration.getServiceId(), registration.getHost(), registration.getPort(),
-				metadata, startedAt, deadline);
+		LosslessOfflineContext context = new LosslessOfflineContext(instance.getNamespace(),
+				instance.getService(), instance.getHost(), instance.getPort(),
+				registration.getMetadata(), startedAt, deadline);
 		for (LosslessOfflineCallback callback : callbacks) {
 			if (Thread.currentThread().isInterrupted()) {
 				throw new IllegalStateException("Lossless offline callbacks were interrupted.");
 			}
 			if (!Instant.now().isBefore(deadline)) {
-				throw new IllegalStateException("Lossless offline callbacks exceeded the total timeout.");
+				handleTimeout();
+				return;
 			}
 			try {
 				callback.onOffline(context);
@@ -81,8 +79,18 @@ public final class LosslessOfflineCallbackRunner {
 				if (properties.getOfflineCallbackFailureMode() == OfflineCallbackFailureMode.ABORT) {
 					throw new IllegalStateException("Lossless offline callback failed.", e);
 				}
-				LOGGER.error("Lossless offline callback failed, continue with the next callback.", e);
+				LOGGER.error("Lossless offline callback failed.", e);
 			}
 		}
+		if (!Instant.now().isBefore(deadline)) {
+			handleTimeout();
+		}
+	}
+
+	private void handleTimeout() {
+		if (properties.getOfflineCallbackFailureMode() == OfflineCallbackFailureMode.ABORT) {
+			throw new IllegalStateException("Lossless offline callbacks exceeded the total timeout.");
+		}
+		LOGGER.warn("Lossless offline callbacks exceeded the total timeout. Proceeding with deregistration.");
 	}
 }
