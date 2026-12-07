@@ -21,3 +21,4 @@
 - chore: bump central-publishing-maven-plugin to 0.12.0.
 - [fix: recover config changes published before the change listener is registered](https://github.com/Tencent/spring-cloud-tencent/pull/1859)
 - [feat: report config events via pushgateway in config data context](https://github.com/Tencent/spring-cloud-tencent/pull/1862)
+- [feat: add simple offline callbacks for lossless deregistration.](https://github.com/Tencent/spring-cloud-tencent/pull/1868)
