@@ -26,12 +26,14 @@ import com.tencent.cloud.polaris.config.condition.ConditionalOnReflectRefreshTyp
 import com.tencent.cloud.polaris.config.config.PolarisConfigProperties;
 import com.tencent.cloud.polaris.config.listener.PolarisConfigChangeEventListener;
 import com.tencent.cloud.polaris.config.logger.PolarisConfigLoggerApplicationListener;
+import com.tencent.cloud.polaris.config.refresh.SpecificBeanRefreshHandler;
 import com.tencent.cloud.polaris.config.spring.annotation.SpringValueProcessor;
 import com.tencent.cloud.polaris.config.spring.property.PlaceholderHelper;
 import com.tencent.cloud.polaris.config.spring.property.SpringValueRegistry;
 import com.tencent.cloud.polaris.context.PolarisSDKContextManager;
 import com.tencent.polaris.configuration.api.core.ConfigFileService;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.SearchStrategy;
@@ -78,9 +80,10 @@ public class PolarisConfigAutoConfiguration {
 	@ConditionalOnMissingBean(search = SearchStrategy.CURRENT)
 	public PolarisConfigPropertyRefresher polarisRefreshContextPropertySourceAutoRefresher(
 			PolarisConfigProperties polarisConfigProperties, SpringValueRegistry springValueRegistry,
-			ConfigFileService configFileService, ContextRefresher contextRefresher, PolarisSDKContextManager polarisSDKContextManager) {
-		return new PolarisRefreshEntireContextRefresher(polarisConfigProperties,
-				springValueRegistry, configFileService, contextRefresher, polarisSDKContextManager.getSDKContext());
+			ConfigFileService configFileService, ContextRefresher contextRefresher,
+			PolarisSDKContextManager polarisSDKContextManager, ObjectProvider<SpecificBeanRefreshHandler> handler) {
+		return new PolarisRefreshEntireContextRefresher(polarisConfigProperties, springValueRegistry,
+				configFileService, contextRefresher, polarisSDKContextManager.getSDKContext(), handler.getIfAvailable());
 	}
 
 	/**

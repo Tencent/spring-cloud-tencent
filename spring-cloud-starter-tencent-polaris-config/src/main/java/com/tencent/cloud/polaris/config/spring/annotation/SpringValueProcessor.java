@@ -295,9 +295,9 @@ public class SpringValueProcessor extends PolarisProcessor implements BeanDefini
 			}
 			if (isCollection(field.getType())) {
 				// lowerCamel format
-				springValueRegistry.putRefreshScopePrefixKey(prefix + field.getName());
+				springValueRegistry.putAttributedRefreshScopePrefixKey(prefix + field.getName());
 				// lower-hyphen format
-				springValueRegistry.putRefreshScopePrefixKey(
+				springValueRegistry.putAttributedRefreshScopePrefixKey(
 						prefix + CaseFormat.LOWER_CAMEL.to(CaseFormat.LOWER_HYPHEN, field.getName()));
 			}
 			else if (isPrimitiveOrWrapper(field.getType()) || isEnum(field.getType()) || isJdkBuiltInClass(field.getType())) {

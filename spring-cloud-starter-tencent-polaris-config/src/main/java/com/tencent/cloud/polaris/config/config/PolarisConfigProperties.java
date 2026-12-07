@@ -18,6 +18,7 @@ package com.tencent.cloud.polaris.config.config;
 
 import java.util.List;
 
+import com.tencent.cloud.polaris.config.enums.RefreshBehavior;
 import com.tencent.cloud.polaris.config.enums.RefreshType;
 
 import org.springframework.beans.factory.annotation.Value;
@@ -70,6 +71,11 @@ public class PolarisConfigProperties {
 	 * Attribute refresh type.
 	 */
 	private RefreshType refreshType = RefreshType.REFRESH_CONTEXT;
+
+	/**
+	 * Which refresh scope beans to rebuild when a config key changes. Defaults to all beans.
+	 */
+	private RefreshBehavior refreshBehavior = RefreshBehavior.ALL_BEANS;
 
 	/**
 	 * List of injected configuration files.
@@ -171,6 +177,14 @@ public class PolarisConfigProperties {
 		this.refreshType = refreshType;
 	}
 
+	public RefreshBehavior getRefreshBehavior() {
+		return refreshBehavior;
+	}
+
+	public void setRefreshBehavior(RefreshBehavior refreshBehavior) {
+		this.refreshBehavior = refreshBehavior;
+	}
+
 	public List<ConfigFileGroup> getGroups() {
 		return groups;
 	}
@@ -254,6 +268,7 @@ public class PolarisConfigProperties {
 				", shutdownIfConnectToConfigServerFailed=" + shutdownIfConnectToConfigServerFailed +
 				", preference=" + preference +
 				", refreshType=" + refreshType +
+				", refreshBehavior=" + refreshBehavior +
 				", groups=" + groups +
 				", dataSource='" + dataSource + '\'' +
 				", localFileRootPath='" + localFileRootPath + '\'' +

@@ -17,21 +17,20 @@
 
 package com.tencent.cloud.polaris.config.enums;
 
-import org.springframework.boot.context.properties.ConfigurationPropertiesBean;
-
 /**
- * Refresh behavior.
+ * Refresh behavior when a config key changes.
  *
  * @author weihubeats 2022-7-13
  */
 public enum RefreshBehavior {
 
 	/**
-	 * Refresh all {@link ConfigurationPropertiesBean}s.
+	 * Rebuild every refresh scope bean, which is Spring Cloud's default behavior.
 	 */
 	ALL_BEANS,
 	/**
-	 * Refresh specific {@link ConfigurationPropertiesBean} base on change key.
+	 * Rebuild only the refresh scope beans that read the changed keys, and the refresh scope
+	 * beans that depend on them.
 	 */
 	SPECIFIC_BEAN,
 }

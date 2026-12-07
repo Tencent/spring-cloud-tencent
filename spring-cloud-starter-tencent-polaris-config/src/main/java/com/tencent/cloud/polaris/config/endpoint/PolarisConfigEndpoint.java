@@ -66,6 +66,7 @@ public class PolarisConfigEndpoint {
 				polarisConfigProperties.isShutdownIfConnectToConfigServerFailed());
 		properties.put("preference", polarisConfigProperties.isPreference());
 		properties.put("refreshType", polarisConfigProperties.getRefreshType());
+		properties.put("refreshBehavior", polarisConfigProperties.getRefreshBehavior());
 		properties.put("groups", configFileGroups(polarisConfigProperties.getGroups()));
 		properties.put("dataSource", polarisConfigProperties.getDataSource());
 		properties.put("localFileRootPath", polarisConfigProperties.getLocalFileRootPath());

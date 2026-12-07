@@ -64,8 +64,14 @@
     {
       "name": "spring.cloud.polaris.config.refresh-type",
       "type": "com.tencent.cloud.polaris.config.enums.RefreshType",
-      "defaultValue": "reflect",
+      "defaultValue": "refresh_context",
       "description": "Attribute refresh type when config updated. refresh_context or reflect."
+    },
+    {
+      "name": "spring.cloud.polaris.config.refresh-behavior",
+      "type": "com.tencent.cloud.polaris.config.enums.RefreshBehavior",
+      "defaultValue": "all_beans",
+      "description": "Startup setting for refresh_context. all_beans keeps the default behavior; specific_bean invalidates affected refresh scope beans and their dependents after a Polaris config change. Ignored with reflect or a custom RefreshScope."
     },
     {
       "name": "spring.cloud.polaris.config.shutdown-if-connect-to-config-server-failed",
