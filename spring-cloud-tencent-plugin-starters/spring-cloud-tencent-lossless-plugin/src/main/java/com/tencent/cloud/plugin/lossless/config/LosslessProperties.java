@@ -17,6 +17,8 @@
 
 package com.tencent.cloud.plugin.lossless.config;
 
+import com.tencent.cloud.plugin.lossless.extension.OfflineCallbackFailureMode;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("spring.cloud.polaris.lossless")
@@ -32,6 +34,12 @@ public class LosslessProperties {
 	private Long delayRegisterInterval;
 
 	private Long healthCheckInterval;
+
+	private boolean offlineCallbackEnabled = true;
+
+	private long offlineCallbackTotalTimeout = 20000;
+
+	private OfflineCallbackFailureMode offlineCallbackFailureMode = OfflineCallbackFailureMode.CONTINUE;
 
 	public boolean isEnabled() {
 		return enabled;
@@ -63,5 +71,35 @@ public class LosslessProperties {
 
 	public void setHealthCheckInterval(Long healthCheckInterval) {
 		this.healthCheckInterval = healthCheckInterval;
+	}
+
+	public boolean isOfflineCallbackEnabled() {
+		return offlineCallbackEnabled;
+	}
+
+	public void setOfflineCallbackEnabled(boolean offlineCallbackEnabled) {
+		this.offlineCallbackEnabled = offlineCallbackEnabled;
+	}
+
+	public long getOfflineCallbackTotalTimeout() {
+		return offlineCallbackTotalTimeout;
+	}
+
+	public void setOfflineCallbackTotalTimeout(long offlineCallbackTotalTimeout) {
+		if (offlineCallbackTotalTimeout <= 0) {
+			throw new IllegalArgumentException("offlineCallbackTotalTimeout must be greater than 0");
+		}
+		this.offlineCallbackTotalTimeout = offlineCallbackTotalTimeout;
+	}
+
+	public OfflineCallbackFailureMode getOfflineCallbackFailureMode() {
+		return offlineCallbackFailureMode;
+	}
+
+	public void setOfflineCallbackFailureMode(OfflineCallbackFailureMode offlineCallbackFailureMode) {
+		if (offlineCallbackFailureMode == null) {
+			throw new IllegalArgumentException("offlineCallbackFailureMode must not be null");
+		}
+		this.offlineCallbackFailureMode = offlineCallbackFailureMode;
 	}
 }
