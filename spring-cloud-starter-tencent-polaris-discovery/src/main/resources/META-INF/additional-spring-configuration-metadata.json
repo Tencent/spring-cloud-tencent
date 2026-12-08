@@ -115,6 +115,12 @@
       "description": "Services eager load switch. Default: true."
     },
     {
+      "name": "spring.cloud.consul.discovery.refresh-thread-pool-size",
+      "type": "java.lang.Integer",
+      "description": "Maximum threads per Polaris Consul connector event pool. A positive value overrides the limit for every event type at startup; otherwise the SDK defaults apply.",
+      "sourceType": "com.tencent.cloud.polaris.extend.consul.ConsulDiscoveryProperties"
+    },
+    {
       "name": "spring.cloud.nacos.discovery.enabled",
       "type": "java.lang.Boolean",
       "sourceType": "com.tencent.cloud.polaris.extend.nacos.NacosContextProperties",
