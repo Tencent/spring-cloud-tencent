@@ -24,3 +24,4 @@
 - [fix: recover config changes published before the change listener is registered](https://github.com/Tencent/spring-cloud-tencent/pull/1860)
 - [feat: report config events via pushgateway in config data context](https://github.com/Tencent/spring-cloud-tencent/pull/1864)
 - [feat: add simple offline callbacks for lossless deregistration.](https://github.com/Tencent/spring-cloud-tencent/pull/1874)
+- feat: expose the Polaris Consul connector refresh thread pool size via `spring.cloud.consul.discovery.refresh-thread-pool-size`.
