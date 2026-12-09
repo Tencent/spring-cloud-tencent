@@ -44,6 +44,7 @@ import com.tencent.cloud.rpc.enhancement.transformer.PolarisInstanceTransformer;
 import com.tencent.cloud.rpc.enhancement.transformer.PolarisRegistrationTransformer;
 import com.tencent.cloud.rpc.enhancement.transformer.RegistrationTransformer;
 
+import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.support.RootBeanDefinition;
@@ -65,6 +66,7 @@ import org.springframework.context.annotation.Role;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.client.ClientHttpRequestInterceptor;
 import org.springframework.util.CollectionUtils;
+import org.springframework.web.client.RestOperations;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.reactive.function.client.WebClient;
 
@@ -188,7 +190,7 @@ public class RpcEnhancementAutoConfiguration {
 	protected static class PolarisRestTemplateAutoConfiguration {
 
 		@Autowired(required = false)
-		private List<RestTemplate> restTemplates = Collections.emptyList();
+		private List<RestOperations> restOperations = Collections.emptyList();
 
 		// Register the post-processor before this configuration resolves RestTemplate beans.
 		@Bean
@@ -211,10 +213,13 @@ public class RpcEnhancementAutoConfiguration {
 
 		@Bean
 		public SmartInitializingSingleton addEncodeTransferMetadataInterceptorForRestTemplate(EnhancedRestTemplateInterceptor interceptor) {
-			return () -> restTemplates.forEach(restTemplate -> {
-				List<ClientHttpRequestInterceptor> list = new ArrayList<>(restTemplate.getInterceptors());
-				list.add(interceptor);
-				restTemplate.setInterceptors(list);
+			return () -> restOperations.forEach(operations -> {
+				Object target = operations instanceof RestTemplate ? operations : AopProxyUtils.getSingletonTarget(operations);
+				if (target instanceof RestTemplate restTemplate) {
+					List<ClientHttpRequestInterceptor> list = new ArrayList<>(restTemplate.getInterceptors());
+					list.add(interceptor);
+					restTemplate.setInterceptors(list);
+				}
 			});
 		}
 

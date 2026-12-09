@@ -27,9 +27,12 @@ import com.tencent.cloud.rpc.enhancement.plugin.reporter.ExceptionPolarisReporte
 import com.tencent.cloud.rpc.enhancement.plugin.reporter.SuccessPolarisReporter;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.aop.Advisor;
 import org.springframework.aop.MethodBeforeAdvice;
+import org.springframework.aop.framework.AopProxyUtils;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.aop.support.DefaultPointcutAdvisor;
 import org.springframework.aop.support.NameMatchMethodPointcut;
@@ -44,6 +47,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.EnableAspectJAutoProxy;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.client.MockRestServiceServer;
+import org.springframework.web.client.RestOperations;
 import org.springframework.web.client.RestTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -83,23 +87,27 @@ public class RpcEnhancementAutoConfigurationTest {
 	 * Verify that RPC enhancement preserves advice on both regular and load-balanced templates.
 	 */
 	@DisplayName("RestTemplate retains AOP advice and the RPC enhancement interceptor")
-	@Test
-	void restTemplatesKeepAopAdviceAndRpcEnhancement() {
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	void restTemplatesKeepAopAdviceAndRpcEnhancement(boolean proxyTargetClass) {
 		new ApplicationContextRunner()
 				.withUserConfiguration(RpcEnhancementAutoConfiguration.PolarisRestTemplateAutoConfiguration.class,
-						RestTemplateAopConfiguration.class)
+						RestTemplateAopConfiguration.class,
+						proxyTargetClass ? ClassProxyConfiguration.class : InterfaceProxyConfiguration.class)
 				.withBean(EnhancedPluginRunner.class, () -> mock(EnhancedPluginRunner.class))
 				.run(context -> {
 					assertThat(context).hasNotFailed();
 					AtomicInteger adviceCalls = context.getBean(AtomicInteger.class);
 					String url = "https://example.test/";
 					for (String beanName : new String[] {"plainRestTemplate", "loadBalancedRestTemplate"}) {
-						RestTemplate template = context.getBean(beanName, RestTemplate.class);
-						assertThat(AopUtils.isAopProxy(template)).as(beanName).isTrue();
-						assertThat(template.getInterceptors())
+						RestOperations template = context.getBean(beanName, RestOperations.class);
+						assertThat(AopUtils.isCglibProxy(template)).as(beanName).isEqualTo(proxyTargetClass);
+						assertThat(AopUtils.isJdkDynamicProxy(template)).as(beanName).isEqualTo(!proxyTargetClass);
+						RestTemplate target = (RestTemplate) AopProxyUtils.getSingletonTarget(template);
+						assertThat(target.getInterceptors())
 								.filteredOn(EnhancedRestTemplateInterceptor.class::isInstance)
 								.hasSize(1);
-						MockRestServiceServer server = MockRestServiceServer.bindTo(template).build();
+						MockRestServiceServer server = MockRestServiceServer.bindTo(target).build();
 						server.expect(requestTo(url)).andRespond(withSuccess("ok", MediaType.TEXT_PLAIN));
 						int before = adviceCalls.get();
 						assertThat(template.getForObject(url, String.class)).isEqualTo("ok");
@@ -111,6 +119,15 @@ public class RpcEnhancementAutoConfigurationTest {
 
 	@Configuration(proxyBeanMethods = false)
 	@EnableAspectJAutoProxy(proxyTargetClass = true)
+	static class ClassProxyConfiguration {
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	@EnableAspectJAutoProxy(proxyTargetClass = false)
+	static class InterfaceProxyConfiguration {
+	}
+
+	@Configuration(proxyBeanMethods = false)
 	static class RestTemplateAopConfiguration {
 
 		@Bean
