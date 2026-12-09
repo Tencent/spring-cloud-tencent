@@ -124,7 +124,7 @@ public class ConsulDiscoveryProperties {
 	/** The number of seconds to block while watching consul catalog, default is 2. */
 	private int catalogServicesWatchTimeout = 55;
 
-	/** Maximum threads per Consul connector event pool. Unset uses SDK defaults. */
+	/** Maximum threads per non-instance Consul connector event pool. Unset uses the SDK default of 8. */
 	private Integer refreshThreadPoolSize;
 
 	/** Service name. */
