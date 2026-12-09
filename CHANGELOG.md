@@ -20,4 +20,6 @@
 - [fix: wrong default value of spring.cloud.nacos.discovery.register-enabled in metadata](https://github.com/Tencent/spring-cloud-tencent/pull/1834)
 - chore: bump central-publishing-maven-plugin to 0.12.0.
 - [fix: recover config changes published before the change listener is registered](https://github.com/Tencent/spring-cloud-tencent/pull/1859)
-- [fix: rebind changed properties before refreshing scope in reflect mode](https://github.com/Tencent/spring-cloud-tencent/issues/1850)
+- [feat: report config events via pushgateway in config data context](https://github.com/Tencent/spring-cloud-tencent/pull/1862)
+- [feat: add simple offline callbacks for lossless deregistration.](https://github.com/Tencent/spring-cloud-tencent/pull/1868)
+- [fix: rebind changed properties before refreshing scope in reflect mode](https://github.com/Tencent/spring-cloud-tencent/pull/1867)
