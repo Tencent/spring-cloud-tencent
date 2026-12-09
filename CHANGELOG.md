@@ -23,3 +23,4 @@
 - [feat: report config events via pushgateway in config data context](https://github.com/Tencent/spring-cloud-tencent/pull/1862)
 - [feat: add simple offline callbacks for lossless deregistration.](https://github.com/Tencent/spring-cloud-tencent/pull/1868)
 - feat: expose the Polaris Consul connector refresh thread pool size via `spring.cloud.consul.discovery.refresh-thread-pool-size`.
+- fix: warm up Feign and explicitly configured LoadBalancer service instances before automatic registration.

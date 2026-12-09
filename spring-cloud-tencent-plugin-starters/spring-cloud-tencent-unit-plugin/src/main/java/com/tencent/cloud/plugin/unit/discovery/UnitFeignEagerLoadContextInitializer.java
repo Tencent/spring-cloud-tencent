@@ -21,8 +21,6 @@ import com.tencent.cloud.polaris.eager.instrument.feign.FeignEagerLoadContextIni
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-
 /**
  * Unit Feign eager load context initializer.
  * Ignores feign eager load in unit mode.
@@ -33,11 +31,11 @@ public class UnitFeignEagerLoadContextInitializer extends FeignEagerLoadContextI
 
 
 	public UnitFeignEagerLoadContextInitializer() {
-		super(null, null, null);
+		super(null, null);
 	}
 
 	@Override
-	public void onApplicationEvent(ApplicationReadyEvent applicationReadyEvent) {
+	public void start() {
 		LOG.info("ignore feign eager load in unit mode");
 	}
 }
