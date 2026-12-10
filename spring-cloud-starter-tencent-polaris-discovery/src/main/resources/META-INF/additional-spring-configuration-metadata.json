@@ -25,6 +25,17 @@
       "description": "enable polaris registration or not."
     },
     {
+      "name": "spring.cloud.polaris.airegistry.enabled",
+      "type": "java.lang.Boolean",
+      "defaultValue": false,
+      "description": "Whether to register the service instance with an additional Polaris cluster."
+    },
+    {
+      "name": "spring.cloud.polaris.airegistry.address",
+      "type": "java.lang.String",
+      "description": "gRPC addresses of the additional Polaris cluster, separated by commas. For example: grpc://127.0.0.1:18091."
+    },
+    {
       "name": "spring.cloud.polaris.discovery.heartbeat-enabled",
       "type": "java.lang.Boolean",
       "defaultValue": true,

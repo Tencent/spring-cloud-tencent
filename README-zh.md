@@ -100,6 +100,23 @@ Spring Cloud Tencent 所有组件都已上传到 Maven 中央仓库，只需要�
 
 在 spring-cloud-tencent-example 项目里，北极星服务端地址默认配置为`grpc://119.91.66.223:8091`。
 
+### 北极星旁路注册
+
+使用 `spring-cloud-starter-tencent-polaris-discovery` 时，可以将同一服务实例额外注册到一个独立的北极星集群。默认关闭，主集群仍使用 `spring.cloud.polaris.address`，服务发现和配置等能力不切换到旁路。
+
+```yaml
+spring:
+  cloud:
+    polaris:
+      airegistry:
+        enabled: true
+        address: grpc://polaris-side.example.com:8091
+```
+
+- 主注册成功后才异步发起旁路注册。逗号分隔的地址是同一个旁路集群的候选节点；请勿配置为主集群的另一入口。旁路沿用命名空间和服务名，但不复用主集群凭证或自定义元数据。
+- 首次注册遇到临时故障会在后台退避重试，最长间隔 60 秒；成功后由 SDK 维护心跳。旁路断网不影响主注册、应用启动或就绪，正常下线时会尝试注销旁路实例。
+- 旁路注册器日志写入 `<spring.cloud.polaris.logging.path>/ai-registry/ai-registry.log`。未配置日志根目录时，依次使用 `polaris.log.home` 和 `./polaris/logs`；SDK 内部日志位置不变。
+
 ## 交流群
 
 请扫描下方二维码添加微信，并发送“Spring Cloud Tencent”申请加群。

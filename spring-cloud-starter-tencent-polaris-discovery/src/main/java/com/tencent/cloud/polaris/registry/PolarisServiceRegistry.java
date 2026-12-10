@@ -79,10 +79,19 @@ public class PolarisServiceRegistry implements ServiceRegistry<PolarisRegistrati
 	private final StaticMetadataManager staticMetadataManager;
 	private final PolarisStatProperties polarisStatProperties;
 	private final ScheduledExecutorService heartbeatExecutor;
+	private final AiRegistryRegistrar aiRegistryRegistrar;
 
 	public PolarisServiceRegistry(PolarisDiscoveryProperties polarisDiscoveryProperties,
 			PolarisSDKContextManager polarisSDKContextManager, PolarisDiscoveryHandler polarisDiscoveryHandler,
 			StaticMetadataManager staticMetadataManager, PolarisStatProperties polarisStatProperties) {
+		this(polarisDiscoveryProperties, polarisSDKContextManager, polarisDiscoveryHandler, staticMetadataManager,
+				polarisStatProperties, null);
+	}
+
+	PolarisServiceRegistry(PolarisDiscoveryProperties polarisDiscoveryProperties,
+			PolarisSDKContextManager polarisSDKContextManager, PolarisDiscoveryHandler polarisDiscoveryHandler,
+			StaticMetadataManager staticMetadataManager, PolarisStatProperties polarisStatProperties,
+			AiRegistryRegistrar aiRegistryRegistrar) {
 		this.polarisDiscoveryProperties = polarisDiscoveryProperties;
 		this.polarisSDKContextManager = polarisSDKContextManager;
 		this.polarisDiscoveryHandler = polarisDiscoveryHandler;
@@ -97,6 +106,7 @@ public class PolarisServiceRegistry implements ServiceRegistry<PolarisRegistrati
 		}
 
 		this.polarisStatProperties = polarisStatProperties;
+		this.aiRegistryRegistrar = aiRegistryRegistrar;
 	}
 
 	@Override
@@ -199,11 +209,28 @@ public class PolarisServiceRegistry implements ServiceRegistry<PolarisRegistrati
 		catch (Exception e) {
 			LOGGER.error("polaris registry, {} register failed...{},", registration.getServiceId(), registration, e);
 			rethrowRuntimeException(e);
+			return;
+		}
+		if (aiRegistryRegistrar != null) {
+			try {
+				aiRegistryRegistrar.register(instanceRegisterRequest, polarisSDKContextManager.getSDKContext().getConfig().getGlobal());
+			}
+			catch (RuntimeException exception) {
+				LOGGER.warn("Could not schedule AI registry registration for {}", serviceId, exception);
+			}
 		}
 	}
 
 	@Override
 	public void deregister(PolarisRegistration registration) {
+		if (aiRegistryRegistrar != null) {
+			try {
+				aiRegistryRegistrar.deregister();
+			}
+			catch (RuntimeException exception) {
+				LOGGER.warn("Could not schedule AI registry deregistration", exception);
+			}
+		}
 		LOGGER.info("De-registering from Polaris Server now...");
 
 		if (StringUtils.isEmpty(registration.getServiceId()) || !PolarisSDKContextManager.isRegistered) {
