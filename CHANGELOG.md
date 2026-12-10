@@ -22,4 +22,6 @@
 - [fix: recover config changes published before the change listener is registered](https://github.com/Tencent/spring-cloud-tencent/pull/1859)
 - [feat: report config events via pushgateway in config data context](https://github.com/Tencent/spring-cloud-tencent/pull/1862)
 - [feat: add simple offline callbacks for lossless deregistration.](https://github.com/Tencent/spring-cloud-tencent/pull/1868)
-- fix: resolve TSF Swagger properties after local and remote configuration loads.
+- [fix: resolve TSF Swagger properties after local and remote configuration loads.](https://github.com/Tencent/spring-cloud-tencent/pull/1852)
+- [feat: configure Consul refresh pools and restore instance warm-up](https://github.com/Tencent/spring-cloud-tencent/pull/1880)
+
