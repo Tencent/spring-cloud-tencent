@@ -19,4 +19,7 @@
 - [feat: protect encrypted config values and improve config cache fallback](https://github.com/Tencent/spring-cloud-tencent/pull/1818)
 - [fix: wrong default value of spring.cloud.nacos.discovery.register-enabled in metadata](https://github.com/Tencent/spring-cloud-tencent/pull/1834)
 - chore: bump central-publishing-maven-plugin to 0.12.0.
+- [fix: recover config changes published before the change listener is registered](https://github.com/Tencent/spring-cloud-tencent/pull/1859)
+- [feat: report config events via pushgateway in config data context](https://github.com/Tencent/spring-cloud-tencent/pull/1862)
+- [feat: add simple offline callbacks for lossless deregistration.](https://github.com/Tencent/spring-cloud-tencent/pull/1868)
 - fix: resolve TSF Swagger properties after local and remote configuration loads.
