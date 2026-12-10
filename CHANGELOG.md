@@ -24,5 +24,5 @@
 - [fix: recover config changes published before the change listener is registered](https://github.com/Tencent/spring-cloud-tencent/pull/1860)
 - [feat: report config events via pushgateway in config data context](https://github.com/Tencent/spring-cloud-tencent/pull/1864)
 - [feat: add simple offline callbacks for lossless deregistration.](https://github.com/Tencent/spring-cloud-tencent/pull/1874)
-- feat: expose the Polaris Consul connector refresh thread pool size via `spring.cloud.consul.discovery.refresh-thread-pool-size`.
-- fix: warm up Feign and explicitly configured LoadBalancer service instances before automatic registration.
+- [fix(2025.1): restore service instance warm-up before registration](https://github.com/Tencent/spring-cloud-tencent/pull/1881)
+- [fix: resolve TSF Swagger properties after local and remote configuration loads.](https://github.com/Tencent/spring-cloud-tencent/pull/1882
