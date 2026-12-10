@@ -17,6 +17,9 @@
 
 package com.tencent.cloud.polaris.eager.instrument.loadbalancer;
 
+import java.util.List;
+
+import com.tencent.cloud.polaris.discovery.PolarisDiscoveryClient;
 import com.tencent.cloud.polaris.registry.PolarisAutoServiceRegistration;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,18 +29,15 @@ import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
-import org.springframework.cloud.client.ServiceInstance;
-import org.springframework.cloud.client.loadbalancer.reactive.ReactiveLoadBalancer;
-import org.springframework.cloud.loadbalancer.support.LoadBalancerClientFactory;
+import org.springframework.cloud.client.DefaultServiceInstance;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.test.context.junit.jupiter.SpringExtension;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -63,8 +63,11 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 		})
 public class PolarisLoadBalancerEagerContextInitializerTest {
 
-	@MockBean
-	private LoadBalancerClientFactory loadBalancerClientFactory;
+	@MockBean(name = "polarisDiscoveryClient")
+	private PolarisDiscoveryClient discoveryClient;
+
+	@Autowired
+	private ApplicationContext applicationContext;
 
 	@Autowired
 	private PolarisLoadBalancerEagerContextInitializer polarisLoadBalancerEagerContextInitializer;
@@ -74,7 +77,7 @@ public class PolarisLoadBalancerEagerContextInitializerTest {
 
 	@BeforeEach
 	public void setUp() {
-		reset(loadBalancerClientFactory);
+		reset(discoveryClient);
 	}
 
 	@Test
@@ -88,58 +91,33 @@ public class PolarisLoadBalancerEagerContextInitializerTest {
 
 	@Test
 	public void testWarmUpServices() {
-		// Prepare mock
-		ReactiveLoadBalancer<ServiceInstance> mockLoadBalancer = mock(ReactiveLoadBalancer.class);
-		when(loadBalancerClientFactory.getInstance(anyString())).thenReturn(mockLoadBalancer);
-
-		// Execute warm-up by triggering ApplicationReadyEvent
-		polarisLoadBalancerEagerContextInitializer.onApplicationEvent(mock(ApplicationReadyEvent.class));
+		when(discoveryClient.getInstances(anyString()))
+				.thenReturn(List.of(new DefaultServiceInstance("instance", "test", "127.0.0.1", 8080, false)));
+		polarisLoadBalancerEagerContextInitializer.start();
 
 		// Verify all services in LoadBalancerEagerLoadProperties.clients are warmed
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-service-1");
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-service-2");
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-service-3");
-
-		// Verify choose method is called for each service
-		verify(mockLoadBalancer, times(3)).choose();
+		verify(discoveryClient, times(1)).getInstances("test-service-1");
+		verify(discoveryClient, times(1)).getInstances("test-service-2");
+		verify(discoveryClient, times(1)).getInstances("test-service-3");
 	}
 
 	@Test
-	public void testWarmUpWithNullLoadBalancer() {
-		// Prepare mock - return null for some services
-		when(loadBalancerClientFactory.getInstance("test-service-1")).thenReturn(null);
-		ReactiveLoadBalancer<ServiceInstance> mockLoadBalancer = mock(ReactiveLoadBalancer.class);
-		when(loadBalancerClientFactory.getInstance("test-service-2")).thenReturn(mockLoadBalancer);
-		when(loadBalancerClientFactory.getInstance("test-service-3")).thenReturn(mockLoadBalancer);
-
-		// Execute warm-up by triggering ApplicationReadyEvent
-		polarisLoadBalancerEagerContextInitializer.onApplicationEvent(mock(ApplicationReadyEvent.class));
-
-		// Verify all services are attempted
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-service-1");
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-service-2");
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-service-3");
-
-		// Verify choose method is only called for non-null load balancers
-		verify(mockLoadBalancer, times(2)).choose();
+	public void testWarmUpWithEmptyInstances() {
+		when(discoveryClient.getInstances("test-service-1")).thenReturn(List.of());
+		assertThat(LoadBalancerWarmUpUtils.warmUpInstances(applicationContext, "test-service-1")).isFalse();
 	}
 
 	@Test
 	public void testWarmUpWithException() {
 		// Prepare mock - throw exception for some services
-		when(loadBalancerClientFactory.getInstance("test-service-1"))
+		when(discoveryClient.getInstances("test-service-1"))
 				.thenThrow(new RuntimeException("Test exception"));
-		ReactiveLoadBalancer<ServiceInstance> mockLoadBalancer = mock(ReactiveLoadBalancer.class);
-		when(loadBalancerClientFactory.getInstance("test-service-2")).thenReturn(mockLoadBalancer);
-		when(loadBalancerClientFactory.getInstance("test-service-3")).thenReturn(mockLoadBalancer);
-
-		// Execute warm-up by triggering ApplicationReadyEvent
-		polarisLoadBalancerEagerContextInitializer.onApplicationEvent(mock(ApplicationReadyEvent.class));
+		polarisLoadBalancerEagerContextInitializer.start();
 
 		// Verify all services are attempted (exception should not stop the loop)
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-service-1");
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-service-2");
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-service-3");
+		verify(discoveryClient, times(1)).getInstances("test-service-1");
+		verify(discoveryClient, times(1)).getInstances("test-service-2");
+		verify(discoveryClient, times(1)).getInstances("test-service-3");
 	}
 
 	@SpringBootApplication

@@ -21,8 +21,6 @@ import com.tencent.cloud.polaris.eager.instrument.loadbalancer.PolarisLoadBalanc
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import org.springframework.boot.context.event.ApplicationReadyEvent;
-
 /**
  * Unit LoadBalancer eager load context initializer.
  * Ignores loadbalancer eager load in unit mode.
@@ -36,7 +34,7 @@ public class UnitLoadBalancerEagerContextInitializer extends PolarisLoadBalancer
 	}
 
 	@Override
-	public void onApplicationEvent(ApplicationReadyEvent applicationReadyEvent) {
+	public void start() {
 		LOG.info("ignore loadbalancer eager load in unit mode");
 	}
 }
