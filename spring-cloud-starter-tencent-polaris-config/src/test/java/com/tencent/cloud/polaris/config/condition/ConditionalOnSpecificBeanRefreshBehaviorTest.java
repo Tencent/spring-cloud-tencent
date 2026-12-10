@@ -23,6 +23,8 @@ import com.tencent.cloud.polaris.config.refresh.SpecificBeanRefreshHandler;
 import com.tencent.cloud.polaris.config.spring.property.SpringValueRegistry;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -41,6 +43,8 @@ import static org.mockito.Mockito.mock;
 @DisplayName("Specific bean refresh auto-configuration")
 class ConditionalOnSpecificBeanRefreshBehaviorTest {
 
+	private static final String KEY_PREFIXES_PROPERTY = "spring.cloud.polaris.config.specific-bean-key-prefixes";
+
 	private final ApplicationContextRunner runner = new ApplicationContextRunner()
 			.withBean(SpringValueRegistry.class, () -> mock(SpringValueRegistry.class))
 			.withConfiguration(AutoConfigurations.of(SpecificBeanRefreshAutoConfiguration.class,
@@ -52,7 +56,7 @@ class ConditionalOnSpecificBeanRefreshBehaviorTest {
 	@Test
 	@DisplayName("Specific mode replaces the default scope")
 	void shouldEnableSpecificBeanRefresh() {
-		runner.withPropertyValues("spring.cloud.polaris.config.refresh-behavior=specific_bean")
+		runner.withPropertyValues("spring.cloud.polaris.config.refresh-behavior=specific_bean", KEY_PREFIXES_PROPERTY + "=*")
 				.run(context -> {
 					assertThat(context).hasSingleBean(RefreshScope.class);
 					assertThat(context).hasSingleBean(PolarisRefreshScope.class);
@@ -67,7 +71,7 @@ class ConditionalOnSpecificBeanRefreshBehaviorTest {
 	@DisplayName("Relaxed property names and enum values enable specific mode")
 	void shouldUseRelaxedBinding() {
 		runner.withPropertyValues("spring.cloud.polaris.config.refreshBehavior=specificBean",
-					"spring.cloud.polaris.config.refresh-type=refresh_context")
+					"spring.cloud.polaris.config.refresh-type=refresh_context", KEY_PREFIXES_PROPERTY + "[0]=*")
 				.run(context -> assertThat(context).hasSingleBean(SpecificBeanRefreshHandler.class));
 	}
 
@@ -90,7 +94,7 @@ class ConditionalOnSpecificBeanRefreshBehaviorTest {
 	@Test
 	@DisplayName("All-beans mode does not install tracking")
 	void shouldUseDefaultBehaviorForAllBeans() {
-		runner.withPropertyValues("spring.cloud.polaris.config.refresh-behavior=all_beans")
+		runner.withPropertyValues("spring.cloud.polaris.config.refresh-behavior=all_beans", KEY_PREFIXES_PROPERTY + "=app.*")
 				.run(context -> assertThat(context).doesNotHaveBean(SpecificBeanRefreshHandler.class));
 	}
 
@@ -101,7 +105,7 @@ class ConditionalOnSpecificBeanRefreshBehaviorTest {
 	@DisplayName("Reflect mode ignores specific bean refresh")
 	void shouldIgnoreSpecificBehaviorInReflectMode() {
 		runner.withPropertyValues("spring.cloud.polaris.config.refresh-behavior=specific_bean",
-					"spring.cloud.polaris.config.refresh-type=reflect")
+					"spring.cloud.polaris.config.refresh-type=reflect", KEY_PREFIXES_PROPERTY + "=app.*")
 				.run(context -> {
 					assertThat(context).doesNotHaveBean(PolarisRefreshScope.class);
 					assertThat(context).doesNotHaveBean(SpecificBeanRefreshHandler.class);
@@ -115,7 +119,7 @@ class ConditionalOnSpecificBeanRefreshBehaviorTest {
 	@DisplayName("Spring Cloud refresh disable switch takes precedence")
 	void shouldRespectSpringCloudRefreshDisabled() {
 		runner.withPropertyValues("spring.cloud.polaris.config.refresh-behavior=specific_bean",
-					"spring.cloud.refresh.enabled=false")
+					"spring.cloud.refresh.enabled=false", KEY_PREFIXES_PROPERTY + "=*")
 				.run(context -> {
 					assertThat(context).doesNotHaveBean(RefreshScope.class);
 					assertThat(context).doesNotHaveBean(SpecificBeanRefreshHandler.class);
@@ -129,7 +133,7 @@ class ConditionalOnSpecificBeanRefreshBehaviorTest {
 	@DisplayName("User-defined scopes with either name take precedence")
 	void shouldBackOffForCustomScopes() {
 		ApplicationContextRunner specificRunner = runner
-				.withPropertyValues("spring.cloud.polaris.config.refresh-behavior=specific_bean");
+				.withPropertyValues("spring.cloud.polaris.config.refresh-behavior=specific_bean", KEY_PREFIXES_PROPERTY + "=*");
 
 		specificRunner.withUserConfiguration(CustomScope.class).run(context -> {
 			assertThat(context).hasSingleBean(RefreshScope.class);
@@ -142,6 +146,21 @@ class ConditionalOnSpecificBeanRefreshBehaviorTest {
 			assertThat(context).doesNotHaveBean(PolarisRefreshScope.class);
 			assertThat(context).doesNotHaveBean(SpecificBeanRefreshHandler.class);
 		});
+	}
+
+	/**
+	 * Invalid entries must fail at startup instead of silently widening selective refresh.
+	 */
+	@DisplayName("Invalid selective refresh prefixes fail at startup")
+	@ParameterizedTest
+	@ValueSource(strings = { "app.*", "*,app.checkout", "app..checkout", "app.checkout.", "app.checkout[0]", "App.checkout" })
+	void shouldRejectInvalidKeyPrefixes(String prefixes) {
+		runner.withPropertyValues("spring.cloud.polaris.config.refresh-behavior=specific_bean",
+				KEY_PREFIXES_PROPERTY + "=" + prefixes).run(context -> {
+					assertThat(context).hasFailed();
+					assertThat(context.getStartupFailure()).hasRootCauseInstanceOf(IllegalArgumentException.class)
+							.hasStackTraceContaining("Invalid specific-bean-key-prefixes entry");
+				});
 	}
 
 	@Configuration(proxyBeanMethods = false)

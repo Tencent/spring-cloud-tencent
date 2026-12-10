@@ -69,7 +69,8 @@ class RefreshScopeUsageTrackingIntegrationTest {
 		props.put("good.value", "g0");
 		FAIL.set(false);
 		return new ApplicationContextRunner()
-				.withPropertyValues("spring.cloud.polaris.config.refresh-behavior=specific_bean")
+				.withPropertyValues("spring.cloud.polaris.config.refresh-behavior=specific_bean",
+						"spring.cloud.polaris.config.specific-bean-key-prefixes=*")
 				.withInitializer(ctx -> ctx.getEnvironment().getPropertySources()
 						.addFirst(new MapPropertySource("test-props", props)))
 				.withConfiguration(AutoConfigurations.of(

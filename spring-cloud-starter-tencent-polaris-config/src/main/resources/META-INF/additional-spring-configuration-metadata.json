@@ -71,7 +71,13 @@
       "name": "spring.cloud.polaris.config.refresh-behavior",
       "type": "com.tencent.cloud.polaris.config.enums.RefreshBehavior",
       "defaultValue": "all_beans",
-      "description": "Startup setting for refresh_context. all_beans keeps the default behavior; specific_bean invalidates affected refresh scope beans and their dependents after a Polaris config change. Ignored with reflect or a custom RefreshScope."
+      "description": "Startup setting for refresh_context. all_beans keeps the default behavior. specific_bean uses specific-bean-key-prefixes to select which change batches invalidate only affected refresh scope beans and their dependents. Selective refresh keeps Spring Cloud's configuration properties rebinding unchanged and does not publish the global scope refresh event. Ignored with reflect or a custom RefreshScope."
+    },
+    {
+      "name": "spring.cloud.polaris.config.specific-bean-key-prefixes",
+      "type": "java.util.List<java.lang.String>",
+      "defaultValue": [],
+      "description": "Startup-only list of dotted kebab-case key prefixes for specific_bean. A missing or empty list logs a startup warning, disables selective refresh, and uses the default all_beans behavior. Use '*' alone to allow all keys. When selective refresh is enabled, if any changed key is outside the list or matches an unattributed refresh prefix, the entire batch uses full refresh."
     },
     {
       "name": "spring.cloud.polaris.config.shutdown-if-connect-to-config-server-failed",

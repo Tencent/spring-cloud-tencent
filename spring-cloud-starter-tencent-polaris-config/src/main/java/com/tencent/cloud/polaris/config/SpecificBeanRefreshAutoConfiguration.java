@@ -17,7 +17,10 @@
 
 package com.tencent.cloud.polaris.config;
 
+import java.util.List;
+
 import com.tencent.cloud.polaris.config.condition.ConditionalOnSpecificBeanRefreshBehavior;
+import com.tencent.cloud.polaris.config.condition.SpecificBeanRefreshBehaviorCondition;
 import com.tencent.cloud.polaris.config.refresh.AffectedRefreshScopeBeanResolver;
 import com.tencent.cloud.polaris.config.refresh.PolarisRefreshScope;
 import com.tencent.cloud.polaris.config.refresh.RefreshScopeUsageRegistry;
@@ -32,6 +35,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.SearchStrategy;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.cloud.autoconfigure.RefreshAutoConfiguration;
 import org.springframework.cloud.context.refresh.ContextRefresher;
 import org.springframework.cloud.context.scope.refresh.RefreshScope;
@@ -71,10 +75,11 @@ public class SpecificBeanRefreshAutoConfiguration {
 	public SpecificBeanRefreshHandler specificBeanRefreshHandler(RefreshScopeUsageRegistry usageRegistry,
 			SpringValueRegistry springValueRegistry, PolarisRefreshScope refreshScope,
 			ContextRefresher contextRefresher, ConfigurableApplicationContext applicationContext) {
+		List<String> prefixes = SpecificBeanRefreshBehaviorCondition.bindKeyPrefixes(Binder.get(applicationContext.getEnvironment()));
 		AffectedRefreshScopeBeanResolver resolver = new AffectedRefreshScopeBeanResolver(
 				usageRegistry, applicationContext.getBeanFactory());
 		return new SpecificBeanRefreshHandler(resolver, springValueRegistry, refreshScope,
-				contextRefresher, applicationContext);
+				contextRefresher, applicationContext, prefixes);
 	}
 
 	@Bean

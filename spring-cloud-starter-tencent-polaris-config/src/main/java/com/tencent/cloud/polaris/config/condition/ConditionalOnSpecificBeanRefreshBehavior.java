@@ -26,7 +26,7 @@ import java.lang.annotation.Target;
 import org.springframework.context.annotation.Conditional;
 
 /**
- * Conditional that matches specific_bean when the refresh type is refresh_context.
+ * Conditional that matches specific_bean with refresh_context and a nonempty key prefix list.
  */
 @Target({ ElementType.TYPE, ElementType.METHOD })
 @Retention(RetentionPolicy.RUNTIME)

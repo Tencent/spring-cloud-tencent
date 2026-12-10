@@ -20,6 +20,7 @@ package com.tencent.cloud.polaris.config.refresh;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 import com.tencent.cloud.polaris.config.spring.property.SpringValueRegistry;
 import org.slf4j.Logger;
@@ -37,6 +38,15 @@ public class SpecificBeanRefreshHandler {
 
 	private static final Logger LOGGER = LoggerFactory.getLogger(SpecificBeanRefreshHandler.class);
 
+	private static final Pattern KEY_PREFIX = Pattern.compile("[a-z0-9]+(?:-[a-z0-9]+)*(?:\\.[a-z0-9]+(?:-[a-z0-9]+)*)*");
+
+	private static final String KEY_SEGMENT = "[a-zA-Z0-9][a-zA-Z0-9_-]*";
+
+	private static final String KEY_INDICES = "(?:\\[[^\\[\\]\\p{Cntrl}]+\\])*";
+
+	private static final Pattern PROPERTY_KEY = Pattern.compile(KEY_SEGMENT + KEY_INDICES
+			+ "(?:\\." + KEY_SEGMENT + KEY_INDICES + ")*");
+
 	private final AffectedRefreshScopeBeanResolver resolver;
 
 	private final SpringValueRegistry springValueRegistry;
@@ -47,13 +57,25 @@ public class SpecificBeanRefreshHandler {
 
 	private final ConfigurableApplicationContext context;
 
+	private final boolean allKeys;
+
+	private final List<ConfigurationPropertyName> keyPrefixes;
+
 	public SpecificBeanRefreshHandler(AffectedRefreshScopeBeanResolver resolver, SpringValueRegistry springValueRegistry,
 			PolarisRefreshScope refreshScope, ContextRefresher contextRefresher, ConfigurableApplicationContext context) {
+		this(resolver, springValueRegistry, refreshScope, contextRefresher, context, List.of("*"));
+	}
+
+	public SpecificBeanRefreshHandler(AffectedRefreshScopeBeanResolver resolver, SpringValueRegistry springValueRegistry,
+			PolarisRefreshScope refreshScope, ContextRefresher contextRefresher, ConfigurableApplicationContext context,
+			List<String> keyPrefixes) {
 		this.resolver = resolver;
 		this.springValueRegistry = springValueRegistry;
 		this.refreshScope = refreshScope;
 		this.contextRefresher = contextRefresher;
 		this.context = context;
+		this.allKeys = keyPrefixes.equals(List.of("*"));
+		this.keyPrefixes = allKeys ? List.of() : keyPrefixes.stream().map(SpecificBeanRefreshHandler::parsePrefix).toList();
 	}
 
 	public void refresh(Set<String> changedKeys) {
@@ -63,6 +85,11 @@ public class SpecificBeanRefreshHandler {
 		Set<ConfigurationPropertyName> changed = RefreshScopeUsageRegistry.normalize(changedKeys);
 		if (springValueRegistry.hasUnattributedRefreshScopeKey(changed)) {
 			LOGGER.info("[SCT Config] Falling back to full refresh for unattributed keys in {}", changedKeys);
+			contextRefresher.refresh();
+			return;
+		}
+		if (!allKeys && !matchesKeyPrefixes(changedKeys, changed)) {
+			LOGGER.info("[SCT Config] Falling back to full refresh for keys outside selective refresh prefixes in {}", changedKeys);
 			contextRefresher.refresh();
 			return;
 		}
@@ -81,5 +108,20 @@ public class SpecificBeanRefreshHandler {
 		if (!refreshed.isEmpty()) {
 			LOGGER.info("[SCT Config] Invalidated refresh scope beans {} for changed keys {}", refreshed, changedKeys);
 		}
+	}
+
+	private boolean matchesKeyPrefixes(Set<String> changedKeys, Set<ConfigurationPropertyName> changed) {
+		// Relaxed normalization can drop malformed characters and empty segments.
+		return changedKeys.stream().allMatch(key -> key != null && PROPERTY_KEY.matcher(key).matches())
+				&& changed.stream().allMatch(key -> keyPrefixes.stream()
+						.anyMatch(prefix -> prefix.equals(key) || prefix.isAncestorOf(key)));
+	}
+
+	private static ConfigurationPropertyName parsePrefix(String prefix) {
+		if (prefix == null || !KEY_PREFIX.matcher(prefix).matches()) {
+			throw new IllegalArgumentException("Invalid specific-bean-key-prefixes entry '" + prefix
+					+ "': use dotted kebab-case prefixes or '*' on its own");
+		}
+		return ConfigurationPropertyName.of(prefix);
 	}
 }

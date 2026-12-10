@@ -17,6 +17,7 @@
 
 package com.tencent.cloud.polaris.config.refresh;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -42,20 +43,29 @@ import com.tencent.polaris.configuration.api.core.ConfigPropertyChangeInfo;
 import jakarta.annotation.PostConstruct;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.cloud.autoconfigure.ConfigurationPropertiesRebinderAutoConfiguration;
 import org.springframework.cloud.autoconfigure.RefreshAutoConfiguration;
+import org.springframework.cloud.context.config.ContextRefreshedWithApplicationEvent;
 import org.springframework.cloud.context.config.annotation.RefreshScope;
 import org.springframework.cloud.context.environment.EnvironmentChangeEvent;
 import org.springframework.cloud.context.refresh.ContextRefresher;
+import org.springframework.cloud.context.scope.refresh.RefreshScopeRefreshedEvent;
 import org.springframework.context.ApplicationListener;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.context.annotation.Bean;
@@ -77,13 +87,23 @@ import static org.mockito.Mockito.when;
 @DisplayName("Specific bean refresh")
 class SpecificBeanRefreshIntegrationTest {
 
+	private static final String KEY_PREFIXES_PROPERTY = "spring.cloud.polaris.config.specific-bean-key-prefixes";
+
 	private final Map<String, Object> props = new HashMap<>();
 
 	private ApplicationContextRunner runner() {
+		return runnerWithRegistry().withPropertyValues(KEY_PREFIXES_PROPERTY + "=*");
+	}
+
+	private ApplicationContextRunner runnerWithRegistry() {
 		return baseRunner().withBean(SpringValueRegistry.class, SpringValueRegistry::new);
 	}
 
 	private ApplicationContextRunner baseRunner() {
+		return springRunner().withBean(ContextRefresher.class, () -> mock(ContextRefresher.class));
+	}
+
+	private ApplicationContextRunner springRunner() {
 		props.clear();
 		props.put("alpha.value", "old");
 		props.put("beta.value", "old");
@@ -102,8 +122,7 @@ class SpecificBeanRefreshIntegrationTest {
 				.withConfiguration(AutoConfigurations.of(
 						SpecificBeanRefreshAutoConfiguration.class,
 						RefreshAutoConfiguration.class,
-						ConfigurationPropertiesRebinderAutoConfiguration.class))
-				.withBean(ContextRefresher.class, () -> mock(ContextRefresher.class));
+						ConfigurationPropertiesRebinderAutoConfiguration.class));
 	}
 
 	/**
@@ -120,6 +139,7 @@ class SpecificBeanRefreshIntegrationTest {
 		ArgumentCaptor<ConfigKVFileChangeListener> listener = ArgumentCaptor.forClass(ConfigKVFileChangeListener.class);
 
 		baseRunner().withConfiguration(AutoConfigurations.of(PolarisConfigAutoConfiguration.class))
+				.withPropertyValues(KEY_PREFIXES_PROPERTY + "=pool")
 				.withBean(PolarisConfigProperties.class, PolarisConfigProperties::new)
 				.withBean(PolarisSDKContextManager.class, () -> sdkManager)
 				.withBean(ConfigFileService.class, () -> mock(ConfigFileService.class))
@@ -139,6 +159,143 @@ class SpecificBeanRefreshIntegrationTest {
 					assertThat(ctx.getBean(Alpha.class).value()).isEqualTo("old");
 					assertThat(Counters.get("Alpha")).isEqualTo(alphaBefore);
 					verifyNoInteractions(ctx.getBean("contextRefresher", ContextRefresher.class));
+				});
+	}
+
+	/**
+	 * Without a prefix list, the original refresh path only invalidates the scope for registered keys.
+	 */
+	@DisplayName("A missing or empty prefix list warns once and keeps the default refresh behavior")
+	@ParameterizedTest
+	@NullAndEmptySource
+	@ExtendWith(OutputCaptureExtension.class)
+	void shouldUseDefaultRefreshWithoutPrefixes(String prefixes, CapturedOutput output) {
+		ApplicationContextRunner contextRunner = baseRunner()
+				.withConfiguration(AutoConfigurations.of(PolarisConfigAutoConfiguration.class))
+				.withBean(PolarisConfigProperties.class, PolarisConfigProperties::new)
+				.withBean(PolarisSDKContextManager.class, () -> mock(PolarisSDKContextManager.class))
+				.withBean(ConfigFileService.class, () -> mock(ConfigFileService.class))
+				.withUserConfiguration(Beans.class);
+		if (prefixes != null) {
+			contextRunner = contextRunner.withPropertyValues(KEY_PREFIXES_PROPERTY + "=" + prefixes);
+		}
+		contextRunner.run(ctx -> {
+			List<Set<String>> environmentEvents = new ArrayList<>();
+			ctx.addApplicationListener((ApplicationListener<EnvironmentChangeEvent>) event -> environmentEvents.add(event.getKeys()));
+			ContextRefresher contextRefresher = ctx.getBean("contextRefresher", ContextRefresher.class);
+			PolarisRefreshEntireContextRefresher refresher = ctx.getBean(PolarisRefreshEntireContextRefresher.class);
+
+			refresher.refreshConfigurationProperties(Set.of("unused.value"));
+
+			verifyNoInteractions(contextRefresher);
+			assertThat(environmentEvents).containsExactly(Set.of("unused.value"));
+
+			refresher.refreshConfigurationProperties(Set.of("alpha.value"));
+
+			verify(contextRefresher).refresh();
+			assertThat(environmentEvents).containsExactly(Set.of("unused.value"));
+			assertThat(ctx.getBean("refreshScope")).isExactlyInstanceOf(org.springframework.cloud.context.scope.refresh.RefreshScope.class);
+			assertThat(ctx).doesNotHaveBean(RefreshScopeUsageRegistry.class).doesNotHaveBean(SpecificBeanRefreshHandler.class);
+			assertThat(output.getAll().lines().filter(line -> line.contains("WARN") && line.contains(KEY_PREFIXES_PROPERTY)))
+					.singleElement().asString().contains("default refresh behavior");
+		});
+	}
+
+	/**
+	 * A single unmatched key sends the whole batch through full refresh, even if no bean uses it.
+	 */
+	@DisplayName("Mixed prefix batches refresh everything once without selective events")
+	@Test
+	void shouldFallBackOnceForMixedPrefixBatch() {
+		springRunner().withBean(SpringValueRegistry.class, SpringValueRegistry::new)
+				.withPropertyValues(KEY_PREFIXES_PROPERTY + "=alpha", "spring.cloud.refresh.additional-property-sources-to-retain=test-props")
+				.withUserConfiguration(Beans.class).run(ctx -> {
+					props.put("spring.cloud.polaris.config.import-check.enabled", "false");
+					ctx.publishEvent(new ContextRefreshedWithApplicationEvent(new SpringApplication(Beans.class),
+							new String[0], ctx.getSourceApplicationContext()));
+					touchAll(ctx);
+					int betaBefore = Counters.get("Beta");
+					List<String> scopeEvents = new ArrayList<>();
+					AtomicInteger environmentEvents = new AtomicInteger();
+					ctx.addApplicationListener((ApplicationListener<RefreshScopeRefreshedEvent>) event -> scopeEvents.add(event.getName()));
+					ctx.addApplicationListener((ApplicationListener<EnvironmentChangeEvent>) event -> environmentEvents.incrementAndGet());
+					props.put("alpha.value", "new");
+					props.put("unused.value", "new");
+
+					ctx.getBean(SpecificBeanRefreshHandler.class).refresh(Set.of("alpha.value", "unused.value"));
+
+					assertThat(scopeEvents).containsExactly(RefreshScopeRefreshedEvent.DEFAULT_NAME);
+					assertThat(environmentEvents.get()).isEqualTo(1);
+					assertThat(Counters.get("Beta")).isEqualTo(betaBefore);
+					assertThat(ctx.getBean(Alpha.class).value()).isEqualTo("new");
+					assertThat(ctx.getBean(Beta.class).value()).isEqualTo("old");
+					assertThat(Counters.get("Beta")).isEqualTo(betaBefore + 1);
+				});
+	}
+
+	/**
+	 * One batch may match different entries, including an exact key and a child key.
+	 */
+	@DisplayName("A batch covered by multiple prefixes invalidates only its affected targets")
+	@Test
+	void shouldRefreshBatchMatchingMultiplePrefixes() {
+		runnerWithRegistry().withPropertyValues(KEY_PREFIXES_PROPERTY + "=alpha.value,inner")
+				.withUserConfiguration(Beans.class).run(ctx -> {
+					touchAll(ctx);
+					int betaBefore = Counters.get("Beta");
+					props.put("alpha.value", "new-alpha");
+					props.put("inner.value", "new-inner");
+
+					ctx.getBean(SpecificBeanRefreshHandler.class).refresh(Set.of("alpha.value", "inner.value"));
+
+					assertThat(ctx.getBean(Alpha.class).value()).isEqualTo("new-alpha");
+					assertThat(ctx.getBean(Outer.class).cached()).isEqualTo("new-inner");
+					assertThat(ctx.getBean(Beta.class).value()).isEqualTo("old");
+					assertThat(Counters.get("Beta")).isEqualTo(betaBefore);
+					verifyNoInteractions(ctx.getBean("contextRefresher", ContextRefresher.class));
+				});
+	}
+
+	/**
+	 * Keys outside the configured path and malformed spellings must not enter the selective path.
+	 */
+	@DisplayName("Out-of-prefix and malformed keys fall back to full refresh")
+	@ParameterizedTest
+	@ValueSource(strings = { "unused.value", "alpha-extra.value", "alphax.value", "alpha..value",
+			"alpha.!value", "alpha.routes[0]suffix" })
+	void shouldFallBackForKeysOutsidePrefix(String key) {
+		runnerWithRegistry().withPropertyValues(KEY_PREFIXES_PROPERTY + "=alpha").run(ctx -> {
+			AtomicInteger events = new AtomicInteger();
+			ctx.addApplicationListener((ApplicationListener<EnvironmentChangeEvent>) event -> events.incrementAndGet());
+
+			refresh(ctx, key, "new");
+
+			verify(ctx.getBean("contextRefresher", ContextRefresher.class)).refresh();
+			assertThat(events.get()).isZero();
+		});
+	}
+
+	/**
+	 * Updating the environment must not expand the startup allowlist before a restart.
+	 */
+	@DisplayName("Environment changes do not replace the startup prefix list")
+	@Test
+	void shouldKeepStartupPrefixesAfterEnvironmentChange() {
+		runnerWithRegistry().withPropertyValues(KEY_PREFIXES_PROPERTY + "=alpha")
+				.withUserConfiguration(Beans.class).run(ctx -> {
+					assertThat(ctx.getBean(Alpha.class).value()).isEqualTo("old");
+					props.put(KEY_PREFIXES_PROPERTY, "*");
+					ContextRefresher contextRefresher = ctx.getBean("contextRefresher", ContextRefresher.class);
+
+					refresh(ctx, "alpha.value", "new");
+
+					verifyNoInteractions(contextRefresher);
+					assertThat(ctx.getBean(Alpha.class).value()).isEqualTo("new");
+					assertThat(ctx.getEnvironment().getProperty(KEY_PREFIXES_PROPERTY)).isEqualTo("*");
+
+					refresh(ctx, "beta.value", "new");
+
+					verify(contextRefresher).refresh();
 				});
 	}
 
@@ -238,10 +395,11 @@ class SpecificBeanRefreshIntegrationTest {
 	/**
 	 * Prefixes registered by extensions must take the same fallback path as OpenFeign.
 	 */
-	@Test
-	@DisplayName("Unattributed extension keys fall back to full refresh")
-	void shouldFallBackToFullRefreshForUnattributedPrefix() {
-		runner().withUserConfiguration(Beans.class).run(ctx -> {
+	@DisplayName("Unattributed extension keys fall back even when allowed")
+	@ParameterizedTest
+	@ValueSource(strings = { "*", "extension.client" })
+	void shouldFallBackToFullRefreshForUnattributedPrefix(String prefixes) {
+		runnerWithRegistry().withPropertyValues(KEY_PREFIXES_PROPERTY + "=" + prefixes).run(ctx -> {
 			ctx.getBean(SpringValueRegistry.class).putRefreshScopePrefixKey("extension.client");
 
 			refresh(ctx, "extension.client.connectTimeout", "10");
@@ -317,15 +475,16 @@ class SpecificBeanRefreshIntegrationTest {
 	@Test
 	@DisplayName("Class-level scoped properties refresh when a list grows")
 	void shouldRefreshClassLevelConfigurationProperties() {
-		runner().withUserConfiguration(ScopedPropertiesConfiguration.class).run(ctx -> {
-			ClassProperties properties = ctx.getBean(ClassProperties.class);
-			assertThat(properties.getRoutes()).containsExactly("old");
+		runnerWithRegistry().withPropertyValues(KEY_PREFIXES_PROPERTY + "=class-props.routes")
+				.withUserConfiguration(ScopedPropertiesConfiguration.class).run(ctx -> {
+					ClassProperties properties = ctx.getBean(ClassProperties.class);
+					assertThat(properties.getRoutes()).containsExactly("old");
 
-			refresh(ctx, "class-props.routes[1]", "new");
+					refresh(ctx, "class-props.routes[1]", "new");
 
-			assertThat(properties.getRoutes()).containsExactly("old", "new");
-			verifyNoInteractions(ctx.getBean("contextRefresher", ContextRefresher.class));
-		});
+					assertThat(properties.getRoutes()).containsExactly("old", "new");
+					verifyNoInteractions(ctx.getBean("contextRefresher", ContextRefresher.class));
+				});
 	}
 
 	/**
@@ -334,16 +493,17 @@ class SpecificBeanRefreshIntegrationTest {
 	@Test
 	@DisplayName("Method-level scoped properties refresh with a relaxed key")
 	void shouldRefreshMethodLevelConfigurationProperties() {
-		runner().withUserConfiguration(LazyPropertiesConfiguration.class).run(ctx -> {
-			LazyProps properties = ctx.getBean(LazyProps.class);
-			assertThat(properties.getMaxSize()).isZero();
+		runnerWithRegistry().withPropertyValues(KEY_PREFIXES_PROPERTY + "=lazy-props.max-size")
+				.withUserConfiguration(LazyPropertiesConfiguration.class).run(ctx -> {
+					LazyProps properties = ctx.getBean(LazyProps.class);
+					assertThat(properties.getMaxSize()).isZero();
 
-			refresh(ctx, "lazy-props.maxSize", "10");
+					refresh(ctx, "lazy-props.maxSize", "10");
 
-			assertThat(properties.getMaxSize()).isEqualTo(10);
-			assertThat(Counters.get("LazyProperties")).isEqualTo(2);
-			verifyNoInteractions(ctx.getBean("contextRefresher", ContextRefresher.class));
-		});
+					assertThat(properties.getMaxSize()).isEqualTo(10);
+					assertThat(Counters.get("LazyProperties")).isEqualTo(2);
+					verifyNoInteractions(ctx.getBean("contextRefresher", ContextRefresher.class));
+				});
 	}
 
 	@Configuration(proxyBeanMethods = false)
