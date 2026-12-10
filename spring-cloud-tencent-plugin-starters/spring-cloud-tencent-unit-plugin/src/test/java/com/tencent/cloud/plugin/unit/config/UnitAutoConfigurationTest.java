@@ -17,6 +17,13 @@
 
 package com.tencent.cloud.plugin.unit.config;
 
+import java.util.List;
+
+import com.tencent.cloud.plugin.unit.discovery.UnitFeignEagerLoadContextInitializer;
+import com.tencent.cloud.plugin.unit.discovery.UnitLoadBalancerEagerContextInitializer;
+import com.tencent.cloud.polaris.eager.instrument.feign.FeignEagerLoadContextInitializer;
+import com.tencent.cloud.polaris.eager.instrument.loadbalancer.PolarisLoadBalancerEagerContextInitializer;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -38,5 +45,26 @@ public class UnitAutoConfigurationTest {
 		contextRunner.run(context -> {
 			assertThat(context).hasSingleBean(UnitBeanPostProcessor.class);
 		});
+	}
+
+	/**
+	 * Verifies that the Unit replacements skip both lifecycle warm-ups during context refresh.
+	 */
+	@Test
+	@DisplayName("Unit mode skips both instance eager-load lifecycles")
+	void skipsInstanceEagerLoadOnContextRefresh() {
+		contextRunner
+				.withBean(FeignEagerLoadContextInitializer.class, () -> new FeignEagerLoadContextInitializer(null, null))
+				.withBean(PolarisLoadBalancerEagerContextInitializer.class,
+						() -> PolarisLoadBalancerEagerContextInitializer.forApplicationContext(null, List.of("test-service")))
+				.run(context -> {
+					assertThat(context).hasNotFailed();
+					assertThat(context.getBean(FeignEagerLoadContextInitializer.class))
+							.isInstanceOf(UnitFeignEagerLoadContextInitializer.class)
+							.satisfies(initializer -> assertThat(initializer.isRunning()).isFalse());
+					assertThat(context.getBean(PolarisLoadBalancerEagerContextInitializer.class))
+							.isInstanceOf(UnitLoadBalancerEagerContextInitializer.class)
+							.satisfies(initializer -> assertThat(initializer.isRunning()).isFalse());
+				});
 	}
 }
