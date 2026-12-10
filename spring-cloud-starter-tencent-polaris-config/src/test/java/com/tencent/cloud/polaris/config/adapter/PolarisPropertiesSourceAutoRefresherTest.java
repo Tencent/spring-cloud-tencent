@@ -25,6 +25,7 @@ import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -51,6 +52,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -64,6 +66,7 @@ import org.springframework.context.ConfigurableApplicationContext;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
@@ -505,6 +508,23 @@ public class PolarisPropertiesSourceAutoRefresherTest {
 		assertThat(polarisPropertySource.getProperty("k1")).isEqualTo("v1");
 		verify(contextRefresher, never()).refresh();
 		verify(applicationContext, never()).publishEvent(any());
+	}
+
+	@Test
+	public void testMixedChangePublishesKeysBeforeRefreshingScope() {
+		ConfigurableApplicationContext applicationContext = mock(ConfigurableApplicationContext.class);
+		PolarisRefreshAffectedContextRefresher refresher = newAffectedContextRefresher(applicationContext, null);
+		when(springValueRegistry.isRefreshScopeKey(any())).thenAnswer(invocation -> "demo.refresh.value".equals(invocation.getArgument(0)));
+
+		Set<String> changeKeys = Set.of("demo.props.name", "demo.refresh.value");
+		refresher.refreshConfigurationProperties(changeKeys);
+
+		ArgumentCaptor<EnvironmentChangeEvent> captor = ArgumentCaptor.forClass(EnvironmentChangeEvent.class);
+		InOrder order = inOrder(applicationContext, contextRefresher);
+		order.verify(applicationContext).publishEvent(captor.capture());
+		order.verify(contextRefresher).refresh();
+		assertThat(captor.getValue().getSource()).isSameAs(applicationContext);
+		assertThat(captor.getValue().getKeys()).isEqualTo(changeKeys);
 	}
 
 	/**
