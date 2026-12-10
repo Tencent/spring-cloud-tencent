@@ -106,13 +106,19 @@
       "name": "spring.cloud.polaris.discovery.eager-load.feign.enabled",
       "type": "java.lang.Boolean",
       "defaultValue": true,
-      "description": "Feign eager load switch. Default: true."
+      "description": "Query Feign service instances before automatic registration. Clients with an explicit annotation URL are skipped. Default: true."
     },
     {
       "name": "spring.cloud.polaris.discovery.eager-load.services.enabled",
       "type": "java.lang.Boolean",
       "defaultValue": true,
       "description": "Services eager load switch. Default: true."
+    },
+    {
+      "name": "spring.cloud.consul.discovery.refresh-thread-pool-size",
+      "type": "java.lang.Integer",
+      "description": "Maximum threads per non-instance Polaris Consul connector event pool. A positive value overrides the limit at startup; otherwise the SDK default of 8 applies. The instance discovery pool is unaffected.",
+      "sourceType": "com.tencent.cloud.polaris.extend.consul.ConsulDiscoveryProperties"
     },
     {
       "name": "spring.cloud.nacos.discovery.enabled",

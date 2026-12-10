@@ -88,6 +88,10 @@ public class ConsulDiscoveryConfigModifier implements PolarisConfigModifier {
 		serverConnectorConfig.setProtocol(DefaultPlugins.SERVER_CONNECTOR_CONSUL);
 		// set consul connector metadata.
 		Map<String, String> metadata = serverConnectorConfig.getMetadata();
+		Integer refreshThreadPoolSize = consulDiscoveryProperties.getRefreshThreadPoolSize();
+		if (refreshThreadPoolSize != null) {
+			metadata.put(ConsulConstant.MetadataMapKey.REFRESH_THREAD_POOL_SIZE_KEY, refreshThreadPoolSize.toString());
+		}
 		// namespace
 		if (StringUtils.isNotBlank(polarisDiscoveryProperties.getNamespace())) {
 			metadata.put(ConsulConstant.MetadataMapKey.NAMESPACE_KEY, polarisDiscoveryProperties.getNamespace());

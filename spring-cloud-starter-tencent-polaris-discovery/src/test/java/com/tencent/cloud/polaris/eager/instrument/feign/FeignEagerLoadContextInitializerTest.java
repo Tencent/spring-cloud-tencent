@@ -17,6 +17,7 @@
 
 package com.tencent.cloud.polaris.eager.instrument.feign;
 
+import com.tencent.cloud.polaris.discovery.PolarisDiscoveryClient;
 import com.tencent.cloud.polaris.eager.instrument.loadbalancer.LoadBalancerEagerLoadProperties;
 import com.tencent.cloud.polaris.registry.PolarisAutoServiceRegistration;
 import org.aspectj.lang.ProceedingJoinPoint;
@@ -32,10 +33,7 @@ import org.springframework.beans.BeansException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.cloud.client.ServiceInstance;
-import org.springframework.cloud.client.loadbalancer.reactive.ReactiveLoadBalancer;
 import org.springframework.cloud.loadbalancer.support.LoadBalancerClientFactory;
 import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.cloud.openfeign.FeignClient;
@@ -47,13 +45,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.DEFINED_PORT;
 
 /**
@@ -69,6 +64,7 @@ import static org.springframework.boot.test.context.SpringBootTest.WebEnvironmen
 				"spring.config.location = classpath:application-test.yml",
 				"spring.main.web-application-type = servlet",
 				"spring.cloud.gateway.enabled = false",
+				"spring.cloud.discovery.blocking.enabled = false",
 				"spring.cloud.polaris.discovery.eager-load.enabled = true",
 				"spring.cloud.polaris.discovery.eager-load.feign.enabled = true",
 				"spring.cloud.loadbalancer.eager-load.enabled = true",
@@ -78,6 +74,9 @@ public class FeignEagerLoadContextInitializerTest {
 
 	@MockitoBean
 	private LoadBalancerClientFactory loadBalancerClientFactory;
+
+	@MockitoBean(name = "polarisDiscoveryClient")
+	private PolarisDiscoveryClient discoveryClient;
 
 	@Autowired
 	private FeignEagerLoadContextInitializer feignEagerLoadContextInitializer;
@@ -90,7 +89,7 @@ public class FeignEagerLoadContextInitializerTest {
 
 	@BeforeEach
 	public void setUp() {
-		reset(loadBalancerClientFactory);
+		clearInvocations(discoveryClient, loadBalancerClientFactory);
 	}
 
 	@Test
@@ -104,68 +103,46 @@ public class FeignEagerLoadContextInitializerTest {
 
 	@Test
 	public void testFeignClient() {
-		// Prepare mock
-		ReactiveLoadBalancer<ServiceInstance> mockLoadBalancer = mock(ReactiveLoadBalancer.class);
-		when(loadBalancerClientFactory.getInstance(anyString())).thenReturn(mockLoadBalancer);
-
-		// Execute warm-up by triggering ApplicationReadyEvent
-		feignEagerLoadContextInitializer.onApplicationEvent(mock(ApplicationReadyEvent.class));
+		feignEagerLoadContextInitializer.start();
 
 		// Verify services in LoadBalancerEagerLoadProperties.clients are NOT warmed (skipped)
 		// because they are handled by PolarisLoadBalancerEagerContextInitializer
-		verify(loadBalancerClientFactory, never()).getInstance("test-service-1");
-		verify(loadBalancerClientFactory, never()).getInstance("test-service-2");
+		verify(discoveryClient, never()).getInstances("test-service-1");
+		verify(discoveryClient, never()).getInstances("test-service-2");
 
 		// Verify FeignClient services are warmed (without url)
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-feign-service");
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-feign-service-http");
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-feign-service-https");
+		verify(discoveryClient, times(1)).getInstances("test-feign-service");
+		verify(discoveryClient, times(1)).getInstances("test-feign-service-http");
+		verify(discoveryClient, times(1)).getInstances("test-feign-service-https");
 
 		// Verify FeignClient with url is NOT warmed
-		verify(loadBalancerClientFactory, never()).getInstance("localhost:48085");
-
-		// Verify choose method is called
-		verify(mockLoadBalancer, times(3)).choose();
+		verify(discoveryClient, never()).getInstances("test-feign-with-url");
+		verify(loadBalancerClientFactory, never()).getInstance("test-feign-service");
 	}
 
 	@Test
 	public void testSkipServicesInLoadBalancerEagerLoadProperties() {
-		// Prepare mock
-		ReactiveLoadBalancer<ServiceInstance> mockLoadBalancer = mock(ReactiveLoadBalancer.class);
-		when(loadBalancerClientFactory.getInstance(anyString())).thenReturn(mockLoadBalancer);
-
-		// Execute warm-up by triggering ApplicationReadyEvent
-		feignEagerLoadContextInitializer.onApplicationEvent(mock(ApplicationReadyEvent.class));
+		feignEagerLoadContextInitializer.start();
 
 		// Verify services configured in LoadBalancerEagerLoadProperties.clients are skipped
 		// test-feign-service-skip is configured in LoadBalancerEagerLoadProperties.clients
-		verify(loadBalancerClientFactory, never()).getInstance("test-feign-service-skip");
+		verify(discoveryClient, never()).getInstances("test-feign-service-skip");
 	}
 
 	@Test
 	public void testFeignClientWithHttpPrefix() {
-		// Prepare mock
-		ReactiveLoadBalancer<ServiceInstance> mockLoadBalancer = mock(ReactiveLoadBalancer.class);
-		when(loadBalancerClientFactory.getInstance(anyString())).thenReturn(mockLoadBalancer);
-
-		// Execute warm-up by triggering ApplicationReadyEvent
-		feignEagerLoadContextInitializer.onApplicationEvent(mock(ApplicationReadyEvent.class));
+		feignEagerLoadContextInitializer.start();
 
 		// Verify service name is correctly extracted from http:// prefix
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-feign-service-http");
+		verify(discoveryClient, times(1)).getInstances("test-feign-service-http");
 	}
 
 	@Test
 	public void testFeignClientWithHttpsPrefix() {
-		// Prepare mock
-		ReactiveLoadBalancer<ServiceInstance> mockLoadBalancer = mock(ReactiveLoadBalancer.class);
-		when(loadBalancerClientFactory.getInstance(anyString())).thenReturn(mockLoadBalancer);
-
-		// Execute warm-up by triggering ApplicationReadyEvent
-		feignEagerLoadContextInitializer.onApplicationEvent(mock(ApplicationReadyEvent.class));
+		feignEagerLoadContextInitializer.start();
 
 		// Verify service name is correctly extracted from https:// prefix
-		verify(loadBalancerClientFactory, times(1)).getInstance("test-feign-service-https");
+		verify(discoveryClient, times(1)).getInstances("test-feign-service-https");
 	}
 
 	@SpringBootApplication
