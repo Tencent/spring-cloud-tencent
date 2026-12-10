@@ -17,50 +17,68 @@
 
 package com.tencent.cloud.polaris.eager.instrument.loadbalancer;
 
-
+import java.util.LinkedHashSet;
 import java.util.List;
 
 import com.tencent.polaris.api.utils.CollectionUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
-import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.cloud.loadbalancer.support.LoadBalancerClientFactory;
-import org.springframework.context.ApplicationListener;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.SmartLifecycle;
 
 /**
  * @author Yuwei Fu
  */
-public class PolarisLoadBalancerEagerContextInitializer implements ApplicationListener<ApplicationReadyEvent> {
-
+public class PolarisLoadBalancerEagerContextInitializer implements SmartLifecycle {
 
 	private static final Logger LOG = LoggerFactory.getLogger(PolarisLoadBalancerEagerContextInitializer.class);
 
-	private final LoadBalancerClientFactory factory;
+	private final ApplicationContext applicationContext;
 
 	private final List<String> serviceNames;
 
+	private volatile boolean running;
+
 	public PolarisLoadBalancerEagerContextInitializer(LoadBalancerClientFactory factory, List<String> serviceNames) {
-		this.factory = factory;
+		this(factory == null ? null : factory.getParent(), serviceNames);
+	}
+
+	private PolarisLoadBalancerEagerContextInitializer(ApplicationContext applicationContext, List<String> serviceNames) {
+		this.applicationContext = applicationContext;
 		this.serviceNames = serviceNames;
 	}
 
-	@Override
-	public void onApplicationEvent(ApplicationReadyEvent applicationReadyEvent) {
+	public static PolarisLoadBalancerEagerContextInitializer forApplicationContext(ApplicationContext applicationContext,
+			List<String> serviceNames) {
+		return new PolarisLoadBalancerEagerContextInitializer(applicationContext, serviceNames);
+	}
 
+	@Override
+	public void start() {
 		LOG.info("spring cloud eager-load start");
-		try {
-			if (!CollectionUtils.isEmpty(serviceNames)) {
-				for (String serviceName : serviceNames) {
-					LoadBalancerWarmUpUtils.warmUp(factory, serviceName);
-				}
-			}
-			LOG.info("spring cloud eager-load end");
-		}
-		catch (Exception e) {
-			if (LOG.isDebugEnabled()) {
-				LOG.debug("spring cloud eager-load failed.", e);
+		if (!CollectionUtils.isEmpty(serviceNames)) {
+			for (String serviceName : new LinkedHashSet<>(serviceNames)) {
+				LoadBalancerWarmUpUtils.warmUpInstances(applicationContext, serviceName);
 			}
 		}
+		running = true;
+		LOG.info("spring cloud eager-load end");
+	}
+
+	@Override
+	public void stop() {
+		running = false;
+	}
+
+	@Override
+	public boolean isRunning() {
+		return running;
+	}
+
+	@Override
+	public int getPhase() {
+		return 10;
 	}
 }

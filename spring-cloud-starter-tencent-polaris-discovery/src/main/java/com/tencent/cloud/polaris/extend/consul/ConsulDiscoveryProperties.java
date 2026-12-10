@@ -124,6 +124,9 @@ public class ConsulDiscoveryProperties {
 	/** The number of seconds to block while watching consul catalog, default is 2. */
 	private int catalogServicesWatchTimeout = 55;
 
+	/** Maximum threads per non-instance Consul connector event pool. Unset uses the SDK default of 8. */
+	private Integer refreshThreadPoolSize;
+
 	/** Service name. */
 	private String serviceName;
 
@@ -427,6 +430,14 @@ public class ConsulDiscoveryProperties {
 		this.catalogServicesWatchTimeout = catalogServicesWatchTimeout;
 	}
 
+	public Integer getRefreshThreadPoolSize() {
+		return this.refreshThreadPoolSize;
+	}
+
+	public void setRefreshThreadPoolSize(Integer refreshThreadPoolSize) {
+		this.refreshThreadPoolSize = refreshThreadPoolSize;
+	}
+
 	public String getServiceName() {
 		return this.serviceName;
 	}
@@ -646,6 +657,7 @@ public class ConsulDiscoveryProperties {
 				.append("preferAgentAddress", this.preferAgentAddress)
 				.append("preferIpAddress", this.preferIpAddress)
 				.append("queryPassing", this.queryPassing)
+				.append("refreshThreadPoolSize", this.refreshThreadPoolSize)
 				.append("register", this.register)
 				.append("registerHealthCheck", this.registerHealthCheck)
 				.append("scheme", this.scheme)

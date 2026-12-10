@@ -32,34 +32,35 @@ import org.slf4j.LoggerFactory;
 
 import org.springframework.aop.framework.AopProxy;
 import org.springframework.aop.framework.JdkDynamicAopProxyUtils;
-import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.cloud.loadbalancer.support.LoadBalancerClientFactory;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.context.ApplicationContext;
-import org.springframework.context.ApplicationListener;
+import org.springframework.context.SmartLifecycle;
 
 /**
- * Feign eager load context initializer.
- * Implements ApplicationListener&lt;ApplicationReadyEvent&gt; to warm up FeignClient services
- * after the application is ready.
+ * Warms up Feign service instances before the web server starts.
  *
  * @author Yuwei Fu
  */
-public class FeignEagerLoadContextInitializer implements ApplicationListener<ApplicationReadyEvent> {
+public class FeignEagerLoadContextInitializer implements SmartLifecycle {
 
 	private static final Logger LOG = LoggerFactory.getLogger(FeignEagerLoadContextInitializer.class);
 
 	private final ApplicationContext applicationContext;
 
-	private final LoadBalancerClientFactory loadBalancerClientFactory;
-
 	private final LoadBalancerEagerLoadProperties loadBalancerEagerLoadProperties;
+
+	private volatile boolean running;
 
 	public FeignEagerLoadContextInitializer(ApplicationContext applicationContext,
 			LoadBalancerClientFactory loadBalancerClientFactory,
 			LoadBalancerEagerLoadProperties loadBalancerEagerLoadProperties) {
+		this(applicationContext, loadBalancerEagerLoadProperties);
+	}
+
+	public FeignEagerLoadContextInitializer(ApplicationContext applicationContext,
+			LoadBalancerEagerLoadProperties loadBalancerEagerLoadProperties) {
 		this.applicationContext = applicationContext;
-		this.loadBalancerClientFactory = loadBalancerClientFactory;
 		this.loadBalancerEagerLoadProperties = loadBalancerEagerLoadProperties;
 	}
 
@@ -94,7 +95,7 @@ public class FeignEagerLoadContextInitializer implements ApplicationListener<App
 	}
 
 	@Override
-	public void onApplicationEvent(ApplicationReadyEvent applicationReadyEvent) {
+	public void start() {
 		LOG.info("feign eager-load start");
 
 		// Get services that are already warmed by PolarisLoadBalancerEagerContextInitializer
@@ -104,8 +105,9 @@ public class FeignEagerLoadContextInitializer implements ApplicationListener<App
 		Set<String> warmedServices = new HashSet<>();
 
 		// Warm up FeignClient services
-		for (Object bean : applicationContext.getBeansWithAnnotation(FeignClient.class).values()) {
+		for (String beanName : applicationContext.getBeanNamesForAnnotation(FeignClient.class)) {
 			try {
+				Object bean = applicationContext.getBean(beanName);
 				if (Proxy.isProxyClass(bean.getClass())) {
 					Target.HardCodedTarget<?> hardCodedTarget = getHardCodedTarget(bean);
 					if (hardCodedTarget != null) {
@@ -133,7 +135,7 @@ public class FeignEagerLoadContextInitializer implements ApplicationListener<App
 							}
 
 							LOG.info("[{}] eager-load start, feign name: {}", serviceName, hardCodedTarget.name());
-							LoadBalancerWarmUpUtils.warmUp(loadBalancerClientFactory, serviceName);
+							LoadBalancerWarmUpUtils.warmUpInstances(applicationContext, serviceName);
 
 							warmedServices.add(serviceName);
 						}
@@ -141,10 +143,26 @@ public class FeignEagerLoadContextInitializer implements ApplicationListener<App
 				}
 			}
 			catch (Exception e) {
-				LOG.debug("[{}] eager-load failed.", bean, e);
+				LOG.debug("[{}] eager-load failed.", beanName, e);
 			}
 		}
+		running = true;
 		LOG.info("feign eager-load end");
+	}
+
+	@Override
+	public void stop() {
+		running = false;
+	}
+
+	@Override
+	public boolean isRunning() {
+		return running;
+	}
+
+	@Override
+	public int getPhase() {
+		return 10;
 	}
 
 	/**
