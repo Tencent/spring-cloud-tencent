@@ -24,4 +24,6 @@
 - [feat: add simple offline callbacks for lossless deregistration.](https://github.com/Tencent/spring-cloud-tencent/pull/1868)
 - [fix: resolve TSF Swagger properties after local and remote configuration loads.](https://github.com/Tencent/spring-cloud-tencent/pull/1852)
 - [feat: configure Consul refresh pools and restore instance warm-up](https://github.com/Tencent/spring-cloud-tencent/pull/1880)
+- [feat: support opt-in refresh of affected refresh scope beans on Polaris config changes.](https://github.com/Tencent/spring-cloud-tencent/pull/1877)
+
 
