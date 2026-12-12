@@ -102,6 +102,23 @@ The experience environment of Polaris is provided for developers:
 
 The address of Polaris server in spring-cloud-tencent-example is `grpc://119.91.66.223:8091` by default.
 
+### Side Registry
+
+With `spring-cloud-starter-tencent-polaris-discovery`, opt in to registering the same service instance with a separate Polaris cluster. The primary registry still uses `spring.cloud.polaris.address`; service discovery and configuration do not use the side registry.
+
+```yaml
+spring:
+  cloud:
+    polaris:
+      airegistry:
+        enabled: true
+        address: grpc://polaris-side.example.com:8091
+```
+
+- Registration runs asynchronously after primary registration succeeds. Comma-separated addresses are nodes of one side cluster, not separate registration targets. Do not use another endpoint of the primary cluster. Primary credentials and custom metadata are not forwarded.
+- Transient registration failures are retried in the background with a delay capped at 60 seconds. After registration succeeds, the SDK handles heartbeats. Side registry outages do not affect primary registration, application startup, or readiness. Normal shutdown attempts to deregister the instance.
+- The side registrar writes to `<spring.cloud.polaris.logging.path>/ai-registry/ai-registry.log`. If the base path is unset, it falls back to `polaris.log.home`, then `./polaris/logs`. SDK log locations do not change.
+
 ## Chat Group
 
 Please scan the QR code to add WeChat, and send "Spring Cloud Tencent" to apply for joining the group.
