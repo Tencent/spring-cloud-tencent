@@ -26,3 +26,4 @@
 - [feat: add simple offline callbacks for lossless deregistration.](https://github.com/Tencent/spring-cloud-tencent/pull/1874)
 - [fix(2025.1): restore service instance warm-up before registration](https://github.com/Tencent/spring-cloud-tencent/pull/1881)
 - [fix: resolve TSF Swagger properties after local and remote configuration loads.](https://github.com/Tencent/spring-cloud-tencent/pull/1882
+- [feat: support opt-in refresh of affected refresh scope beans on Polaris config changes.](https://github.com/Tencent/spring-cloud-tencent/pull/1877)

@@ -39,6 +39,7 @@ import shade.polaris.com.google.common.collect.Sets;
 
 import org.springframework.beans.factory.BeanFactory;
 import org.springframework.beans.factory.DisposableBean;
+import org.springframework.boot.context.properties.source.ConfigurationPropertyName;
 
 /**
  * Spring value auto registry.
@@ -57,6 +58,7 @@ public class SpringValueRegistry implements DisposableBean {
 	private final AtomicBoolean initialized = new AtomicBoolean(false);
 	private final Object LOCK = new Object();
 	private final TrieNode<String> refreshScopePrefixRoot = new TrieNode<>(TrieNode.ROOT_PATH);
+	private final Set<ConfigurationPropertyName> unattributedPrefixes = ConcurrentHashMap.newKeySet();
 	private final Set<String> refreshScopeKeys = Sets.newConcurrentHashSet();
 	private ScheduledExecutorService executor;
 
@@ -117,8 +119,35 @@ public class SpringValueRegistry implements DisposableBean {
 		}
 	}
 
+	/**
+	 * Registers a prefix that requires a full refresh because it has no known target bean.
+	 * @param key the property prefix
+	 */
 	public void putRefreshScopePrefixKey(String key) {
+		putAttributedRefreshScopePrefixKey(key);
+		ConfigurationPropertyName prefix = ConfigurationPropertyName.adapt(key, '.');
+		if (!prefix.isEmpty()) {
+			unattributedPrefixes.add(prefix);
+		}
+	}
+
+	/**
+	 * Registers a prefix already attributable to a bean, for the legacy refresh decision only.
+	 * @param key the property prefix
+	 */
+	public void putAttributedRefreshScopePrefixKey(String key) {
 		TrieUtil.buildConfigTrieNode(key, refreshScopePrefixRoot);
+	}
+
+	public boolean hasUnattributedRefreshScopeKey(Set<ConfigurationPropertyName> changedKeys) {
+		for (ConfigurationPropertyName prefix : unattributedPrefixes) {
+			for (ConfigurationPropertyName key : changedKeys) {
+				if (prefix.equals(key) || prefix.isAncestorOf(key)) {
+					return true;
+				}
+			}
+		}
+		return false;
 	}
 
 	public void putRefreshScopeKey(String key) {
@@ -143,6 +172,8 @@ public class SpringValueRegistry implements DisposableBean {
 
 	@Override
 	public void destroy() throws Exception {
-		executor.shutdown();
+		if (executor != null) {
+			executor.shutdown();
+		}
 	}
 }
