@@ -15,7 +15,7 @@
  * specific language governing permissions and limitations under the License.
  */
 
-package com.tencent.cloud.polaris.registry;
+package com.tencent.cloud.polaris.registry.ai;
 
 import java.net.InetAddress;
 import java.net.URI;
@@ -47,7 +47,7 @@ import static java.util.concurrent.TimeUnit.SECONDS;
 /**
  * Maintains the local instance in an independent Polaris registry.
  */
-final class AiRegistryRegistrar implements AutoCloseable {
+public final class AiRegistryRegistrar implements AutoCloseable {
 
 	private static final String GRPC = "grpc";
 
@@ -84,7 +84,7 @@ final class AiRegistryRegistrar implements AutoCloseable {
 		this.providerFactory = providerFactory;
 	}
 
-	synchronized void register(InstanceRegisterRequest primaryRequest, GlobalConfig primaryConfig) {
+	public synchronized void register(InstanceRegisterRequest primaryRequest, GlobalConfig primaryConfig) {
 		if (closed || !primaryRegisterEnabled) {
 			return;
 		}
@@ -100,7 +100,7 @@ final class AiRegistryRegistrar implements AutoCloseable {
 		registration.task = executor.schedule(() -> start(registration, primaryConfig), 0, SECONDS);
 	}
 
-	synchronized void deregister() {
+	public synchronized void deregister() {
 		Registration registration = active;
 		if (registration == null) {
 			return;

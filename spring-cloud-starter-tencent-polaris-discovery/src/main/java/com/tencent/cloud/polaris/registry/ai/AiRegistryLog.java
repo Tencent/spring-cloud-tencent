@@ -15,7 +15,7 @@
  * specific language governing permissions and limitations under the License.
  */
 
-package com.tencent.cloud.polaris.registry;
+package com.tencent.cloud.polaris.registry.ai;
 
 import java.io.IOException;
 import java.nio.file.Files;

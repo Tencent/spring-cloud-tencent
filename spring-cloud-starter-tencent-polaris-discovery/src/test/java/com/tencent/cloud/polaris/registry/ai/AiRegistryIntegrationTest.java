@@ -15,7 +15,7 @@
  * specific language governing permissions and limitations under the License.
  */
 
-package com.tencent.cloud.polaris.registry;
+package com.tencent.cloud.polaris.registry.ai;
 
 import java.io.IOException;
 import java.net.InetAddress;
@@ -33,6 +33,9 @@ import com.tencent.cloud.common.metadata.StaticMetadataManager;
 import com.tencent.cloud.polaris.PolarisDiscoveryProperties;
 import com.tencent.cloud.polaris.context.PolarisSDKContextManager;
 import com.tencent.cloud.polaris.discovery.PolarisDiscoveryHandler;
+import com.tencent.cloud.polaris.registry.PolarisRegistration;
+import com.tencent.cloud.polaris.registry.PolarisServiceRegistry;
+import com.tencent.cloud.polaris.registry.PolarisServiceRegistryAutoConfiguration;
 import com.tencent.polaris.api.core.ProviderAPI;
 import com.tencent.polaris.api.exception.ErrorCode;
 import com.tencent.polaris.api.exception.PolarisException;
@@ -57,13 +60,14 @@ import shade.polaris.io.grpc.Status;
 import shade.polaris.io.grpc.netty.NettyServerBuilder;
 import shade.polaris.io.grpc.stub.StreamObserver;
 
+import org.springframework.beans.factory.support.StaticListableBeanFactory;
+
 import static java.util.concurrent.TimeUnit.SECONDS;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -98,9 +102,9 @@ class AiRegistryIntegrationTest {
 			try (ProviderAPI provider = DiscoveryAPIFactory.createProviderAPIByContext(primaryContext);
 					AiRegistryRegistrar registrar = new AiRegistryRegistrar(side.address(), logs.toString(), true)) {
 				PolarisServiceRegistry registry = registry(primaryContext, provider, registrar);
-				PolarisRegistration registration = registration();
+				PolarisRegistration registration = registration(primaryContext);
 				registry.register(registration);
-				verify(registration).setInstanceId("primary-id");
+				assertThat(registration.getInstanceId()).isEqualTo("primary-id");
 				assertThat(PolarisSDKContextManager.isRegistered).isTrue();
 				ServiceProto.Instance primaryRequest = requestFrom(primary.registers, 3);
 				assertThat(primaryRequest.getServiceToken().getValue()).isEqualTo("primary-token");
@@ -129,7 +133,6 @@ class AiRegistryIntegrationTest {
 				assertThat(side.registers).isEmpty();
 				assertThat(side.otherCalls).hasValue(0);
 
-				when(registration.getInstanceId()).thenReturn("primary-id");
 				registry.deregister(registration);
 				assertThat(requestFrom(primary.deregisters, 3).getId().getValue()).isEqualTo("primary-id");
 				assertThat(requestFrom(side.deregisters, 3).getId().getValue()).isEqualTo("side-id");
@@ -173,8 +176,13 @@ class AiRegistryIntegrationTest {
 				AiRegistryRegistrar registrar = new AiRegistryRegistrar(side.address(), logs.toString(), true)) {
 			ProviderAPI provider = mock(ProviderAPI.class);
 			when(provider.registerInstance(any())).thenThrow(new PolarisException(ErrorCode.UNAUTHORIZED));
-			PolarisServiceRegistry registry = registry(null, provider, registrar);
-			assertThatExceptionOfType(PolarisException.class).isThrownBy(() -> registry.register(registration()));
+			SDKContext context = mock(SDKContext.class);
+			ConfigurationImpl configuration = new ConfigurationImpl();
+			configuration.setDefault();
+			configuration.getGlobal().getAPI().setBindIP(HOST);
+			when(context.getConfig()).thenReturn(configuration);
+			PolarisServiceRegistry registry = registry(context, provider, registrar);
+			assertThatExceptionOfType(PolarisException.class).isThrownBy(() -> registry.register(registration(context)));
 		}
 		assertThat(logs.resolve("ai-registry")).doesNotExist();
 		assertThat(PolarisSDKContextManager.isRegistered).isFalse();
@@ -215,16 +223,21 @@ class AiRegistryIntegrationTest {
 		PolarisSDKContextManager manager = mock(PolarisSDKContextManager.class);
 		when(manager.getSDKContext()).thenReturn(context);
 		when(manager.getProviderAPI()).thenReturn(provider);
-		return new PolarisServiceRegistry(properties, manager, mock(PolarisDiscoveryHandler.class),
-				mock(StaticMetadataManager.class), null, registrar);
+		StaticListableBeanFactory beanFactory = new StaticListableBeanFactory(Map.of("aiRegistryRegistrar", registrar));
+		return new PolarisServiceRegistryAutoConfiguration().polarisServiceRegistry(properties, manager,
+				mock(PolarisDiscoveryHandler.class), mock(StaticMetadataManager.class), null,
+				beanFactory.getBeanProvider(AiRegistryRegistrar.class));
 	}
 
-	private static PolarisRegistration registration() {
-		PolarisRegistration registration = mock(PolarisRegistration.class);
-		when(registration.getServiceId()).thenReturn("ai-registry-test");
-		when(registration.getHost()).thenReturn(HOST);
-		when(registration.getPort()).thenReturn(SERVICE_PORT);
-		when(registration.getMetadata()).thenReturn(Map.of("app-tag", "custom"));
+	private static PolarisRegistration registration(SDKContext context) {
+		PolarisDiscoveryProperties properties = new PolarisDiscoveryProperties();
+		properties.setRegisterEnabled(true);
+		StaticMetadataManager metadataManager = mock(StaticMetadataManager.class);
+		when(metadataManager.getMergedStaticMetadata()).thenReturn(Map.of("app-tag", "custom"));
+		PolarisRegistration registration = new PolarisRegistration(properties, null, null, context,
+				metadataManager, null, null, null, null);
+		registration.setServiceId("ai-registry-test");
+		registration.setPort(SERVICE_PORT);
 		return registration;
 	}
 

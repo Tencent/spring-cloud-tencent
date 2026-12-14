@@ -27,6 +27,7 @@ import com.tencent.cloud.polaris.discovery.PolarisDiscoveryAutoConfiguration;
 import com.tencent.cloud.polaris.discovery.PolarisDiscoveryHandler;
 import com.tencent.cloud.polaris.extend.consul.ConsulDiscoveryProperties;
 import com.tencent.cloud.polaris.extend.nacos.NacosContextProperties;
+import com.tencent.cloud.polaris.registry.ai.AiRegistryRegistrar;
 import com.tencent.cloud.rpc.enhancement.stat.config.PolarisStatProperties;
 
 import org.springframework.beans.factory.ObjectProvider;
@@ -34,7 +35,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.AutoConfigureAfter;
 import org.springframework.boot.autoconfigure.AutoConfigureBefore;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.web.reactive.context.ReactiveWebServerApplicationContext;
 import org.springframework.boot.web.servlet.context.ServletWebServerApplicationContext;
@@ -43,7 +43,6 @@ import org.springframework.cloud.client.serviceregistry.AutoServiceRegistrationP
 import org.springframework.cloud.client.serviceregistry.ServiceRegistryAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.env.Environment;
 
 /**
  * Autoconfiguration of service registry of Polaris.
@@ -66,13 +65,6 @@ public class PolarisServiceRegistryAutoConfiguration {
 			ObjectProvider<AiRegistryRegistrar> aiRegistryRegistrar) {
 		return new PolarisServiceRegistry(polarisDiscoveryProperties, polarisSDKContextManager, polarisDiscoveryHandler,
 				staticMetadataManager, polarisStatProperties, aiRegistryRegistrar.getIfAvailable());
-	}
-
-	@Bean(destroyMethod = "close")
-	@ConditionalOnProperty(name = "spring.cloud.polaris.airegistry.enabled", havingValue = "true")
-	AiRegistryRegistrar aiRegistryRegistrar(Environment environment, PolarisDiscoveryProperties discoveryProperties) {
-		return new AiRegistryRegistrar(environment.getProperty("spring.cloud.polaris.airegistry.address", ""),
-				environment.getProperty("spring.cloud.polaris.logging.path"), discoveryProperties.isRegisterEnabled());
 	}
 
 	@Bean

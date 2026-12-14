@@ -110,7 +110,7 @@ With `spring-cloud-starter-tencent-polaris-discovery`, opt in to registering the
 spring:
   cloud:
     polaris:
-      airegistry:
+      ai-registry:
         enabled: true
         address: grpc://polaris-side.example.com:8091
 ```

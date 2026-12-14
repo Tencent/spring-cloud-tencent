@@ -1,6 +1,7 @@
 com.tencent.cloud.polaris.DiscoveryPropertiesAutoConfiguration
 com.tencent.cloud.polaris.discovery.PolarisDiscoveryAutoConfiguration
 com.tencent.cloud.polaris.registry.PolarisServiceRegistryAutoConfiguration
+com.tencent.cloud.polaris.registry.ai.AiRegistryAutoConfiguration
 com.tencent.cloud.polaris.endpoint.PolarisDiscoveryEndpointAutoConfiguration
 com.tencent.cloud.polaris.loadbalancer.PolarisLoadBalancerAutoConfiguration
 com.tencent.cloud.polaris.loadbalancer.PolarisLoadBalancerPropertiesAutoConfiguration

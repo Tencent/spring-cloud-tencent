@@ -108,7 +108,7 @@ Spring Cloud Tencent 所有组件都已上传到 Maven 中央仓库，只需要�
 spring:
   cloud:
     polaris:
-      airegistry:
+      ai-registry:
         enabled: true
         address: grpc://polaris-side.example.com:8091
 ```

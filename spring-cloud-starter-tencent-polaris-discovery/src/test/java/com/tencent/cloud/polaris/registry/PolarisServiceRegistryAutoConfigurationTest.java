@@ -23,6 +23,7 @@ import com.tencent.cloud.polaris.context.PolarisSDKContextManager;
 import com.tencent.cloud.polaris.context.config.PolarisContextAutoConfiguration;
 import com.tencent.cloud.polaris.discovery.PolarisDiscoveryAutoConfiguration;
 import com.tencent.cloud.polaris.discovery.PolarisDiscoveryClientConfiguration;
+import com.tencent.cloud.polaris.registry.ai.AiRegistryRegistrar;
 import com.tencent.polaris.test.mock.discovery.NamingServer;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -91,7 +92,7 @@ public class PolarisServiceRegistryAutoConfigurationTest {
 	@Test
 	@DisplayName("An AI registry address does not enable registration by itself")
 	void doesNotEnableAiRegistryWithAddressOnly(@TempDir Path loggingPath) {
-		this.contextRunner.withPropertyValues("spring.cloud.polaris.airegistry.address=grpc://127.0.0.1:18091",
+		this.contextRunner.withPropertyValues("spring.cloud.polaris.ai-registry.address=grpc://127.0.0.1:18091",
 				"spring.cloud.polaris.logging.path=" + loggingPath).run(context -> {
 					assertThat(context).doesNotHaveBean(AiRegistryRegistrar.class);
 					assertThat(loggingPath.resolve("ai-registry")).doesNotExist();
@@ -104,10 +105,24 @@ public class PolarisServiceRegistryAutoConfigurationTest {
 	@Test
 	@DisplayName("Enable AI registry without adding another service registry")
 	void enablesOneAiRegistry() {
-		this.contextRunner.withPropertyValues("spring.cloud.polaris.airegistry.enabled=true",
-				"spring.cloud.polaris.airegistry.address=grpc://127.0.0.1:18091").run(context -> {
+		this.contextRunner.withPropertyValues("spring.cloud.polaris.ai-registry.enabled=true",
+				"spring.cloud.polaris.ai-registry.address=grpc://127.0.0.1:18091").run(context -> {
 					assertThat(context).hasSingleBean(AiRegistryRegistrar.class);
 					assertThat(context).hasSingleBean(PolarisServiceRegistry.class);
+				});
+	}
+
+	/**
+	 * Verify opting in does not create a registrar when the primary registry is disabled.
+	 */
+	@Test
+	@DisplayName("Do not create an AI registry without a primary registry")
+	void doesNotEnableAiRegistryWithoutPrimaryRegistry() {
+		this.contextRunner.withPropertyValues("spring.cloud.polaris.discovery.register=false",
+				"spring.cloud.polaris.ai-registry.enabled=true",
+				"spring.cloud.polaris.ai-registry.address=grpc://127.0.0.1:18091").run(context -> {
+					assertThat(context).doesNotHaveBean(PolarisServiceRegistry.class);
+					assertThat(context).doesNotHaveBean(AiRegistryRegistrar.class);
 				});
 	}
 
