@@ -23,6 +23,7 @@ import java.util.HashSet;
 import java.util.Set;
 
 import com.tencent.cloud.polaris.config.config.PolarisConfigProperties;
+import com.tencent.cloud.polaris.config.refresh.SpecificBeanRefreshHandler;
 import com.tencent.cloud.polaris.config.spring.property.SpringValueRegistry;
 import com.tencent.polaris.client.api.SDKContext;
 import com.tencent.polaris.configuration.api.core.ConfigFileService;
@@ -208,6 +209,23 @@ public class PolarisRefreshEntireContextRefresherTest {
 		// Verify
 		verify(mockExtensionLayer, times(1)).initRegisterConfig(refresher);
 
+	}
+
+	@Test
+	void testRefreshConfigurationPropertiesDelegatesToSpecificBeanHandler() {
+		SpecificBeanRefreshHandler handler = mock(SpecificBeanRefreshHandler.class);
+		refresher = new PolarisRefreshEntireContextRefresher(polarisConfigProperties, springValueRegistry,
+				configFileService, contextRefresher, context, handler);
+		refresher.setApplicationContext(applicationContext);
+		Set<String> changeKeys = new HashSet<>();
+		changeKeys.add("test.key1");
+
+		refresher.refreshConfigurationProperties(changeKeys);
+
+		verify(handler, times(1)).refresh(changeKeys);
+		verifyNoInteractions(contextRefresher);
+		verifyNoInteractions(springValueRegistry);
+		verifyNoInteractions(applicationContext);
 	}
 
 }
