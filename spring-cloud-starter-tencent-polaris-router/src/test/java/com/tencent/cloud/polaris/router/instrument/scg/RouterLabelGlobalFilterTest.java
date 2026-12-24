@@ -17,11 +17,14 @@
 
 package com.tencent.cloud.polaris.router.instrument.scg;
 
+import com.tencent.cloud.common.constant.MetadataConstant;
+import com.tencent.cloud.common.metadata.MetadataContext;
 import com.tencent.cloud.common.metadata.MetadataContextHolder;
 import com.tencent.polaris.metadata.core.MessageMetadataContainer;
 import com.tencent.polaris.metadata.core.MetadataContainer;
 import com.tencent.polaris.metadata.core.MetadataType;
 import feign.Request;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import reactor.core.publisher.Mono;
@@ -44,6 +47,7 @@ import static org.springframework.cloud.gateway.filter.ReactiveLoadBalancerClien
  * @author Haotian Zhang
  */
 @ExtendWith(SpringExtension.class)
+@DisplayName("Gateway router labels")
 @SpringBootTest(classes = RouterLabelGlobalFilterTest.TestApplication.class,
 		properties = {"spring.cloud.polaris.namespace=test", "spring.application.name=test", "spring.main.web-application-type=reactive", "spring.cloud.gateway.mvc.enabled=false"})
 public class RouterLabelGlobalFilterTest {
@@ -77,6 +81,35 @@ public class RouterLabelGlobalFilterTest {
 		assertThat(metadataContainer.getRawMetadataMapValue(MessageMetadataContainer.LABEL_MAP_KEY_COOKIE, "k1")).isEqualTo("v1");
 		// query
 		assertThat(metadataContainer.getRawMetadataMapValue(MessageMetadataContainer.LABEL_MAP_KEY_QUERY, "q1")).isEqualTo("a1");
+	}
+
+	/**
+	 * A reused gateway thread may still hold metadata from a different exchange.
+	 * Verify that only the current exchange receives the new request provider.
+	 */
+	@Test
+	@DisplayName("Use exchange metadata without overwriting the previous request on the worker thread")
+	void shouldPreferExchangeMetadataOnReusedThread() {
+		RouterLabelGlobalFilter filter = new RouterLabelGlobalFilter();
+		MetadataContext previous = new MetadataContext();
+		MetadataContext current = new MetadataContext();
+		MockServerWebExchange first = MockServerWebExchange.from(MockServerHttpRequest.get("/first"));
+		MockServerWebExchange second = MockServerWebExchange.from(MockServerHttpRequest.get("/second"));
+		second.getAttributes().put(MetadataConstant.HeaderName.METADATA_CONTEXT, current);
+		MetadataContextHolder.set(previous);
+		try {
+			filter.filter(first, new EmptyGatewayFilterChain()).block();
+			filter.filter(second, new EmptyGatewayFilterChain()).block();
+
+			assertThat(current.getMetadataContainer(MetadataType.MESSAGE, false)
+					.getRawMetadataStringValue(MessageMetadataContainer.LABEL_KEY_PATH)).isEqualTo("/second");
+			assertThat(previous.getMetadataContainer(MetadataType.MESSAGE, false)
+					.getRawMetadataStringValue(MessageMetadataContainer.LABEL_KEY_PATH)).isEqualTo("/first");
+			assertThat(MetadataContextHolder.get()).isSameAs(previous);
+		}
+		finally {
+			MetadataContextHolder.remove();
+		}
 	}
 
 	static class EmptyGatewayFilterChain implements GatewayFilterChain {
