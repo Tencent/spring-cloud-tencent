@@ -26,12 +26,16 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CopyOnWriteArrayList;
 
+import com.tencent.cloud.common.constant.MetadataConstant;
 import com.tencent.cloud.common.metadata.MetadataContext;
+import com.tencent.cloud.common.metadata.MetadataContextHolder;
 import com.tencent.cloud.common.metadata.StaticMetadataManager;
 import com.tencent.cloud.common.metadata.config.MetadataLocalProperties;
 import com.tencent.cloud.common.util.ApplicationContextAwareUtils;
 import com.tencent.cloud.rpc.enhancement.config.RpcEnhancementReporterProperties;
+import com.tencent.cloud.rpc.enhancement.instrument.filter.EnhancedReactiveFilter;
 import com.tencent.cloud.rpc.enhancement.plugin.DefaultEnhancedPluginRunner;
 import com.tencent.cloud.rpc.enhancement.plugin.EnhancedPluginContext;
 import com.tencent.cloud.rpc.enhancement.plugin.EnhancedPluginRunner;
@@ -44,13 +48,18 @@ import org.jetbrains.annotations.Nullable;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.loadbalancer.Response;
@@ -64,15 +73,19 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.server.reactive.ServerHttpRequest;
 import org.springframework.http.server.reactive.ServerHttpResponse;
+import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.server.ServerWebExchange;
 
 import static com.tencent.polaris.test.common.Consts.NAMESPACE_TEST;
 import static com.tencent.polaris.test.common.Consts.SERVICE_PROVIDER;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doReturn;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -131,6 +144,47 @@ public class EnhancedGatewayGlobalFilterTest {
 	void setUp() {
 		MetadataContext.LOCAL_NAMESPACE = NAMESPACE_TEST;
 		MetadataContext.LOCAL_SERVICE = SERVICE_PROVIDER;
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {false, true})
+	@DisplayName("Scope gateway and server plugin metadata to each callback thread")
+	void restorePluginThreads(boolean fail) {
+		MetadataContext caller = MetadataContextHolder.get();
+		MetadataContext workerContext = new MetadataContext();
+		MetadataContext current = new MetadataContext();
+		MockServerWebExchange requestExchange = MockServerWebExchange.from(MockServerHttpRequest.get("/current"));
+		requestExchange.getAttributes().put(MetadataConstant.HeaderName.METADATA_CONTEXT, current);
+		requestExchange.getResponse().setStatusCode(HttpStatus.OK);
+		List<MetadataContext> seen = new CopyOnWriteArrayList<>();
+		doAnswer(invocation -> {
+			seen.add(MetadataContextHolder.get());
+			return null;
+		}).when(pluginRunner).run(any(), any());
+		EnhancedReactiveFilter server = new EnhancedReactiveFilter(pluginRunner);
+		EnhancedGatewayGlobalFilter client = new EnhancedGatewayGlobalFilter(pluginRunner);
+		Scheduler worker = Schedulers.newSingle("response-worker");
+		try {
+			Mono.fromRunnable(() -> MetadataContextHolder.set(workerContext)).subscribeOn(worker).block();
+			RuntimeException failure = new IllegalStateException("failed");
+			Mono<Void> result = fail ? Mono.error(failure) : Mono.empty();
+			Mono<Void> chain = server.filter(requestExchange, ex ->
+					client.filter(ex, ignored -> result.publishOn(worker)));
+			if (fail) {
+				assertThatThrownBy(chain::block).isSameAs(failure);
+			}
+			else {
+				chain.block();
+			}
+			// Run after both doFinally callbacks on the same worker.
+			assertThat(Mono.fromSupplier(MetadataContextHolder::get).subscribeOn(worker).block()).isSameAs(workerContext);
+			assertThat(MetadataContextHolder.get()).isSameAs(caller);
+			assertThat(seen).hasSize(7).containsOnly(current);
+		}
+		finally {
+			worker.dispose();
+			MetadataContextHolder.remove();
+		}
 	}
 
 	@Test

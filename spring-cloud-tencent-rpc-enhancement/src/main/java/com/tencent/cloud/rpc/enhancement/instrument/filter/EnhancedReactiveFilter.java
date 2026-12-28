@@ -20,7 +20,6 @@ package com.tencent.cloud.rpc.enhancement.instrument.filter;
 import com.tencent.cloud.common.constant.MetadataConstant;
 import com.tencent.cloud.common.constant.OrderConstant;
 import com.tencent.cloud.common.metadata.MetadataContext;
-import com.tencent.cloud.common.metadata.MetadataContextHolder;
 import com.tencent.cloud.rpc.enhancement.plugin.EnhancedPluginContext;
 import com.tencent.cloud.rpc.enhancement.plugin.EnhancedPluginRunner;
 import com.tencent.cloud.rpc.enhancement.plugin.EnhancedPluginType;
@@ -49,6 +48,11 @@ public class EnhancedReactiveFilter implements WebFilter, Ordered {
 
 	@Override
 	public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
+		MetadataContext current = exchange.getAttribute(MetadataConstant.HeaderName.METADATA_CONTEXT);
+		return EnhancedPluginUtils.withMetadata(current, () -> filterWithMetadata(exchange, chain, current));
+	}
+
+	private Mono<Void> filterWithMetadata(ServerWebExchange exchange, WebFilterChain chain, MetadataContext current) {
 		EnhancedPluginContext enhancedPluginContext = EnhancedPluginUtils.createEnhancedPluginContext();
 
 		EnhancedRequestContext enhancedRequestContext = EnhancedRequestContext.builder()
@@ -65,7 +69,7 @@ public class EnhancedReactiveFilter implements WebFilter, Ordered {
 
 		long startMillis = System.currentTimeMillis();
 		return chain.filter(exchange)
-				.doOnSuccess(v -> {
+				.doOnSuccess(v -> EnhancedPluginUtils.withMetadata(current, () -> {
 					enhancedPluginContext.setDelay(System.currentTimeMillis() - startMillis);
 
 					EnhancedResponseContext enhancedResponseContext = EnhancedResponseContext.builder()
@@ -76,21 +80,15 @@ public class EnhancedReactiveFilter implements WebFilter, Ordered {
 
 					// Run post enhanced plugins.
 					pluginRunner.run(EnhancedPluginType.Server.POST, enhancedPluginContext);
-				})
-				.doOnError(e -> {
+				}))
+				.doOnError(e -> EnhancedPluginUtils.withMetadata(current, () -> {
 					enhancedPluginContext.setDelay(System.currentTimeMillis() - startMillis);
 					enhancedPluginContext.setThrowable(e);
 					// Run exception enhanced plugins.
 					pluginRunner.run(EnhancedPluginType.Server.EXCEPTION, enhancedPluginContext);
-				})
-				.doFinally(v -> {
-					if (exchange.getAttributes().containsKey(MetadataConstant.HeaderName.METADATA_CONTEXT)) {
-						MetadataContextHolder.set((MetadataContext) exchange.getAttributes().get(
-								MetadataConstant.HeaderName.METADATA_CONTEXT));
-					}
-					// Run finally enhanced plugins.
-					pluginRunner.run(EnhancedPluginType.Server.FINALLY, enhancedPluginContext);
-				});
+				}))
+				.doFinally(v -> EnhancedPluginUtils.withMetadata(current,
+						() -> pluginRunner.run(EnhancedPluginType.Server.FINALLY, enhancedPluginContext)));
 	}
 
 	@Override

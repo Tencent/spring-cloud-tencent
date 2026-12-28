@@ -17,9 +17,12 @@
 
 package com.tencent.cloud.metadata.provider;
 
+import java.util.Map;
+
 import com.tencent.cloud.common.util.UrlUtils;
 import com.tencent.cloud.metadata.pojo.SnapshotServerHttpRequest;
 import com.tencent.polaris.metadata.core.MessageMetadataContainer;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import org.springframework.http.HttpCookie;
@@ -85,6 +88,16 @@ public class ReactiveMetadataProviderTest {
 		request = MockServerHttpRequest.get("/echo/" + UrlUtils.decode("a@b")).build();
 		reactiveMetadataProvider = new ReactiveMetadataProvider(request, callerIp);
 		assertThat(reactiveMetadataProvider.getRawMetadataStringValue(MessageMetadataContainer.LABEL_KEY_PATH)).isEqualTo("/echo/a@b");
+	}
+
+	@Test
+	@DisplayName("A metadata snapshot must not retain gateway attributes")
+	void snapshotDoesNotRetainRequestAttributes() {
+		MockServerHttpRequest request = MockServerHttpRequest.get("/snapshot").build();
+		request.setAttributesSupplier(() -> Map.of("request", request));
+		ReactiveMetadataProvider provider = new ReactiveMetadataProvider(request, "localhost", true);
+		assertThat(provider.getServerHttpRequest().getAttributes()).isEmpty();
+		assertThat(request.getAttributes()).containsKey("request");
 	}
 
 	@Test

@@ -25,6 +25,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.tencent.cloud.common.constant.MetadataConstant;
 import com.tencent.cloud.common.constant.RouterConstant;
 import com.tencent.cloud.common.metadata.MetadataContext;
 import com.tencent.cloud.common.metadata.MetadataContextHolder;
@@ -47,6 +48,7 @@ import reactor.core.publisher.Flux;
 import org.springframework.cloud.client.ServiceInstance;
 import org.springframework.cloud.client.loadbalancer.DefaultRequestContext;
 import org.springframework.cloud.client.loadbalancer.Request;
+import org.springframework.cloud.client.loadbalancer.RequestData;
 import org.springframework.cloud.client.loadbalancer.RequestDataContext;
 import org.springframework.cloud.loadbalancer.core.DelegatingServiceInstanceListSupplier;
 import org.springframework.cloud.loadbalancer.core.ServiceInstanceListSupplier;
@@ -94,19 +96,19 @@ public class PolarisRouterServiceInstanceListSupplier extends DelegatingServiceI
 		Flux<List<ServiceInstance>> allServers = getDelegate().get();
 
 		// 2. filter by router
-		PolarisRouterContext routerContext = null;
-
 		DefaultRequestContext requestContext = (DefaultRequestContext) request.getContext();
-		if (requestContext instanceof RequestDataContext) {
-			routerContext = buildRouterContext(((RequestDataContext) requestContext).getClientRequest()
-					.getHeaders());
-		}
-
-		if (routerContext == null) {
-			// return all servers if router context is null.
+		if (!(requestContext instanceof RequestDataContext)) {
 			return allServers;
 		}
 
+		RequestData data = ((RequestDataContext) requestContext).getClientRequest();
+		PolarisRouterContext routerContext = buildRouterContext(data.getHeaders());
+		// SCG passes the exchange attributes to RequestData, even after a worker switch.
+		Map<String, Object> attributes = data.getAttributes();
+		Object metadata = attributes == null ? null : attributes.get(MetadataConstant.HeaderName.METADATA_CONTEXT);
+		if (metadata instanceof MetadataContext) {
+			return doRouter(allServers, routerContext, (MetadataContext) metadata);
+		}
 		return doRouter(allServers, routerContext);
 	}
 
@@ -131,7 +133,11 @@ public class PolarisRouterServiceInstanceListSupplier extends DelegatingServiceI
 	}
 
 	Flux<List<ServiceInstance>> doRouter(Flux<List<ServiceInstance>> allServers, PolarisRouterContext routerContext) {
-		MetadataContext metadataContext = MetadataContextHolder.get();
+		return doRouter(allServers, routerContext, MetadataContextHolder.get());
+	}
+
+	private Flux<List<ServiceInstance>> doRouter(Flux<List<ServiceInstance>> allServers, PolarisRouterContext routerContext,
+			MetadataContext metadataContext) {
 		return RouterUtils.transferServersToServiceInstances(allServers, instanceTransformer)
 				.flatMapMany(serviceInstances -> {
 					List<ServiceInstance> filteredInstances = new ArrayList<>();

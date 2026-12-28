@@ -69,20 +69,16 @@ public class EnhancedGatewayGlobalFilter implements GlobalFilter, Ordered {
 
 	@Override
 	public Mono<Void> filter(ServerWebExchange originExchange, GatewayFilterChain chain) {
+		MetadataContext current = (MetadataContext) originExchange.getAttributes().get(MetadataConstant.HeaderName.METADATA_CONTEXT);
+		return EnhancedPluginUtils.withMetadata(current, () -> filterWithMetadata(originExchange, chain, current));
+	}
+
+	private Mono<Void> filterWithMetadata(ServerWebExchange originExchange, GatewayFilterChain chain, MetadataContext current) {
 		Response<ServiceInstance> serviceInstanceResponse = originExchange.getAttribute(GATEWAY_LOADBALANCER_RESPONSE_ATTR);
 		String serviceId = Optional.ofNullable(serviceInstanceResponse).map(Response::getServer).
 				map(ServiceInstance::getServiceId).orElse(null);
 
-		MetadataContext metadataContext = (MetadataContext) originExchange.getAttributes().get(
-				MetadataConstant.HeaderName.METADATA_CONTEXT);
-		if (metadataContext != null) {
-			MetadataContextHolder.set(metadataContext);
-		}
-		else {
-			metadataContext = MetadataContextHolder.get();
-		}
-
-		String governanceNamespace = metadataContext.getContextWithDefault(MetadataContext.FRAGMENT_APPLICATION_NONE,
+		String governanceNamespace = MetadataContextHolder.get().getContextWithDefault(MetadataContext.FRAGMENT_APPLICATION_NONE,
 				MetadataConstant.POLARIS_TARGET_NAMESPACE, MetadataContext.LOCAL_NAMESPACE);
 
 
@@ -147,12 +143,6 @@ public class EnhancedGatewayGlobalFilter implements GlobalFilter, Ordered {
 				return response.writeWith(Mono.just(dataBuffer));
 			}
 			else {
-				MetadataContext metadataContextOnError = originExchange.getAttribute(
-						MetadataConstant.HeaderName.METADATA_CONTEXT);
-				if (metadataContextOnError != null) {
-					MetadataContextHolder.set(metadataContextOnError);
-				}
-
 				enhancedPluginContext.setThrowable(faultInjectionException);
 
 				// Run exception enhanced plugins.
@@ -165,17 +155,11 @@ public class EnhancedGatewayGlobalFilter implements GlobalFilter, Ordered {
 		// Exchange may be changed in plugin
 		ServerWebExchange exchange = (ServerWebExchange) enhancedPluginContext.getOriginRequest();
 		return chain.filter(exchange)
-				.doOnSubscribe(v -> {
+				.doOnSubscribe(v -> EnhancedPluginUtils.withMetadata(current, () -> {
 					setTargetServiceInstance(exchange, enhancedPluginContext, serviceId);
 					pluginRunner.run(EnhancedPluginType.Client.BEFORE_CALLING, enhancedPluginContext);
-				})
-				.doOnSuccess(v -> {
-					MetadataContext metadataContextOnSuccess = originExchange.getAttribute(
-							MetadataConstant.HeaderName.METADATA_CONTEXT);
-					if (metadataContextOnSuccess != null) {
-						MetadataContextHolder.set(metadataContextOnSuccess);
-					}
-
+				}))
+				.doOnSuccess(v -> EnhancedPluginUtils.withMetadata(current, () -> {
 					enhancedPluginContext.setDelay(System.currentTimeMillis() - startTime);
 					EnhancedResponseContext enhancedResponseContext = EnhancedResponseContext.builder()
 							.httpStatus(Optional.ofNullable(exchange.getResponse().getStatusCode()).map(HttpStatusCode::value).orElse(null))
@@ -185,30 +169,16 @@ public class EnhancedGatewayGlobalFilter implements GlobalFilter, Ordered {
 
 					// Run post enhanced plugins.
 					pluginRunner.run(EnhancedPluginType.Client.POST, enhancedPluginContext);
-				})
-				.doOnError(t -> {
-					MetadataContext metadataContextOnError = originExchange.getAttribute(
-							MetadataConstant.HeaderName.METADATA_CONTEXT);
-					if (metadataContextOnError != null) {
-						MetadataContextHolder.set(metadataContextOnError);
-					}
-
+				}))
+				.doOnError(t -> EnhancedPluginUtils.withMetadata(current, () -> {
 					enhancedPluginContext.setDelay(System.currentTimeMillis() - startTime);
 					enhancedPluginContext.setThrowable(t);
 
 					// Run exception enhanced plugins.
 					pluginRunner.run(EnhancedPluginType.Client.EXCEPTION, enhancedPluginContext);
-				})
-				.doFinally(v -> {
-					MetadataContext metadataContextOnFinally = originExchange.getAttribute(
-							MetadataConstant.HeaderName.METADATA_CONTEXT);
-					if (metadataContextOnFinally != null) {
-						MetadataContextHolder.set(metadataContextOnFinally);
-					}
-
-					// Run finally enhanced plugins.
-					pluginRunner.run(EnhancedPluginType.Client.FINALLY, enhancedPluginContext);
-				});
+				}))
+				.doFinally(v -> EnhancedPluginUtils.withMetadata(current,
+						() -> pluginRunner.run(EnhancedPluginType.Client.FINALLY, enhancedPluginContext)));
 	}
 
 	@Override

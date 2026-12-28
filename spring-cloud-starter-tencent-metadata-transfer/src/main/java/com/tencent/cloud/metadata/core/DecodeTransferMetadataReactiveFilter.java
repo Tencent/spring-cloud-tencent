@@ -76,6 +76,20 @@ public class DecodeTransferMetadataReactiveFilter implements WebFilter, Ordered 
 
 	@Override
 	public Mono<Void> filter(ServerWebExchange serverWebExchange, WebFilterChain webFilterChain) {
+		// The terminal signal may run on a different worker. Scope the holder to the
+		// synchronous subscription, including deferred filters in the WebFlux chain.
+		return Mono.fromDirect(subscriber -> {
+			MetadataContext previous = MetadataContextHolder.get();
+			try {
+				Mono.defer(() -> decode(serverWebExchange, webFilterChain)).subscribe(subscriber);
+			}
+			finally {
+				MetadataContextHolder.set(previous);
+			}
+		});
+	}
+
+	private Mono<Void> decode(ServerWebExchange serverWebExchange, WebFilterChain webFilterChain) {
 		// Get metadata string from http header.
 		ServerHttpRequest serverHttpRequest = serverWebExchange.getRequest();
 
@@ -125,11 +139,7 @@ public class DecodeTransferMetadataReactiveFilter implements WebFilter, Ordered 
 
 		MetadataContextHolder.init(mergedTransitiveMetadata, mergedDisposableMetadata, mergedApplicationMetadata, callerMessageMetadataProvider);
 
-		// Save to ServerWebExchange.
-		serverWebExchange.getAttributes().put(
-				MetadataConstant.HeaderName.METADATA_CONTEXT,
-				MetadataContextHolder.get());
-
+		MetadataContext current = MetadataContextHolder.get();
 		String targetNamespace = serverWebExchange.getRequest().getHeaders()
 				.getFirst(MetadataConstant.HeaderName.NAMESPACE);
 		// Compatible with TSF
@@ -139,12 +149,19 @@ public class DecodeTransferMetadataReactiveFilter implements WebFilter, Ordered 
 		}
 
 		if (StringUtils.isNotBlank(targetNamespace)) {
-			MetadataContextHolder.get().putContext(MetadataContext.FRAGMENT_APPLICATION_NONE,
+			current.putContext(MetadataContext.FRAGMENT_APPLICATION_NONE,
 					MetadataConstant.POLARIS_TARGET_NAMESPACE, targetNamespace);
 		}
 		TransHeadersTransfer.transfer(serverHttpRequest);
-		return webFilterChain.filter(serverWebExchange)
-				.doFinally((type) -> MetadataContextHolder.remove());
+		serverWebExchange.getAttributes().put(MetadataConstant.HeaderName.METADATA_CONTEXT, current);
+		return Mono.defer(() -> webFilterChain.filter(serverWebExchange))
+				.doFinally(signal -> {
+					serverWebExchange.getAttributes().remove(MetadataConstant.HeaderName.METADATA_CONTEXT, current);
+					// A gateway plugin may have restored this request on the terminal worker.
+					if (MetadataContextHolder.get() == current) {
+						MetadataContextHolder.remove();
+					}
+				});
 	}
 
 	private Map<String, String> getInternalMetadata(ServerHttpRequest serverHttpRequest, String headerName) {

@@ -25,14 +25,19 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import com.tencent.cloud.common.async.PolarisAsyncProperties;
+import com.tencent.cloud.common.constant.MetadataConstant;
 import com.tencent.cloud.common.constant.RouterConstant;
 import com.tencent.cloud.common.metadata.MetadataContext;
 import com.tencent.cloud.common.metadata.MetadataContextHolder;
+import com.tencent.cloud.common.metadata.config.MetadataLocalProperties;
 import com.tencent.cloud.common.pojo.PolarisServiceInstance;
 import com.tencent.cloud.common.util.ApplicationContextAwareUtils;
+import com.tencent.cloud.metadata.core.DecodeTransferMetadataReactiveFilter;
 import com.tencent.cloud.polaris.router.config.properties.PolarisMetadataRouterProperties;
 import com.tencent.cloud.polaris.router.config.properties.PolarisNearByRouterProperties;
 import com.tencent.cloud.polaris.router.config.properties.PolarisRuleBasedRouterProperties;
+import com.tencent.cloud.polaris.router.instrument.scg.RouterLabelGlobalFilter;
 import com.tencent.cloud.polaris.router.interceptor.MetadataRouterRequestInterceptor;
 import com.tencent.cloud.polaris.router.interceptor.NearbyRouterRequestInterceptor;
 import com.tencent.cloud.polaris.router.interceptor.RuleBasedRouterRequestInterceptor;
@@ -45,6 +50,7 @@ import com.tencent.polaris.api.pojo.DefaultServiceInstances;
 import com.tencent.polaris.api.pojo.Instance;
 import com.tencent.polaris.api.pojo.ServiceInstances;
 import com.tencent.polaris.api.pojo.ServiceKey;
+import com.tencent.polaris.metadata.core.MessageMetadataContainer;
 import com.tencent.polaris.metadata.core.MetadataContainer;
 import com.tencent.polaris.metadata.core.MetadataType;
 import com.tencent.polaris.metadata.core.TransitiveType;
@@ -56,13 +62,18 @@ import com.tencent.polaris.router.api.core.RouterAPI;
 import com.tencent.polaris.router.api.rpc.ProcessRoutersRequest;
 import com.tencent.polaris.router.api.rpc.ProcessRoutersResponse;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
 import reactor.core.scheduler.Schedulers;
 
 import org.springframework.cloud.client.ServiceInstance;
@@ -72,6 +83,7 @@ import org.springframework.cloud.client.loadbalancer.RequestDataContext;
 import org.springframework.cloud.loadbalancer.core.ServiceInstanceListSupplier;
 import org.springframework.http.HttpHeaders;
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest;
+import org.springframework.mock.web.server.MockServerWebExchange;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -354,6 +366,47 @@ public class PolarisRouterServiceInstanceListSupplierTest {
 			try (MockedStatic<MetadataContextHolder> mockedMetadataContextHolder = Mockito.mockStatic(MetadataContextHolder.class)) {
 				mockedMetadataContextHolder.when(MetadataContextHolder::get).thenReturn(metadataContext);
 			}
+		}
+	}
+
+	@ParameterizedTest
+	@ValueSource(booleans = {true, false})
+	@DisplayName("Route with the current gateway labels after switching to a reused worker")
+	void routeAfterThreadSwitch(boolean async) {
+		PolarisAsyncProperties properties = new PolarisAsyncProperties();
+		properties.setEnabled(async);
+		DecodeTransferMetadataReactiveFilter decode = new DecodeTransferMetadataReactiveFilter(properties, new MetadataLocalProperties());
+		MockServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/current")
+				.header("uid", "42").queryParam("region", "east"));
+		when(delegate.get()).thenReturn(assembleServers());
+		when(routerAPI.processRouters(any())).thenAnswer(invocation -> {
+			ProcessRoutersRequest request = invocation.getArgument(0);
+			MetadataContext current = exchange.getAttribute(MetadataConstant.HeaderName.METADATA_CONTEXT);
+			assertThat(request.getMetadataContext()).isSameAs(current);
+			MetadataContainer labels = request.getMetadataContainerGroup().getMessageMetadataContainer();
+			assertThat(labels.getRawMetadataStringValue(MessageMetadataContainer.LABEL_KEY_PATH)).isEqualTo("/current");
+			assertThat(labels.getRawMetadataMapValue(MessageMetadataContainer.LABEL_MAP_KEY_HEADER, "uid")).isEqualTo("42");
+			assertThat(labels.getRawMetadataMapValue(MessageMetadataContainer.LABEL_MAP_KEY_QUERY, "region")).isEqualTo("east");
+			return assembleProcessRoutersResponse();
+		});
+		PolarisRouterServiceInstanceListSupplier supplier = new PolarisRouterServiceInstanceListSupplier(
+				delegate, routerAPI, Collections.emptyList(), null, new PolarisInstanceTransformer());
+		Scheduler worker = Schedulers.newSingle("router-worker");
+		try {
+			MetadataContext previous = new MetadataContext();
+			Mono.fromRunnable(() -> MetadataContextHolder.set(previous)).subscribeOn(worker).block();
+			decode.filter(exchange, current -> Mono.defer(() -> new RouterLabelGlobalFilter().filter(current, ex -> {
+				// The standard SCG load balancer passes the exchange attributes to RequestData.
+				RequestData data = new RequestData(ex.getRequest(), ex.getAttributes());
+				return supplier.get(new DefaultRequest<>(new RequestDataContext(data))).then();
+			})).subscribeOn(worker)).block();
+			Mockito.verify(routerAPI).processRouters(any());
+			assertThat(Mono.fromSupplier(MetadataContextHolder::get).subscribeOn(worker).block()).isSameAs(previous);
+			assertThat(exchange.getAttributes()).doesNotContainKey(MetadataConstant.HeaderName.METADATA_CONTEXT);
+		}
+		finally {
+			worker.dispose();
+			MetadataContextHolder.remove();
 		}
 	}
 

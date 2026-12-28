@@ -53,10 +53,11 @@ public class RouterLabelGlobalFilter implements GlobalFilter, Ordered {
 		if (metadataContext == null) {
 			metadataContext = MetadataContextHolder.get();
 		}
+		// Routing can outlive the request on the current worker. Keep only a snapshot.
 		metadataContext.getMetadataContainer(MetadataType.MESSAGE, false)
 				.setMetadataProvider(new ReactiveMetadataProvider(exchange.getRequest(),
 						CalleeMetadataContainerGroup.getStaticApplicationMetadataContainer()
-								.getRawMetadataStringValue(MetadataConstants.LOCAL_IP)));
+								.getRawMetadataStringValue(MetadataConstants.LOCAL_IP), true));
 		return chain.filter(exchange);
 	}
 }
