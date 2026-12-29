@@ -17,14 +17,22 @@
 
 package com.tencent.cloud.metadata.core;
 
+import java.util.concurrent.atomic.AtomicReference;
+
 import com.tencent.cloud.common.async.PolarisAsyncProperties;
 import com.tencent.cloud.common.constant.MetadataConstant;
 import com.tencent.cloud.common.constant.OrderConstant;
+import com.tencent.cloud.common.metadata.MetadataContext;
+import com.tencent.cloud.common.metadata.MetadataContextHolder;
 import com.tencent.cloud.common.metadata.config.MetadataLocalProperties;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import reactor.core.Disposable;
 import reactor.core.publisher.Mono;
+import reactor.core.scheduler.Scheduler;
+import reactor.core.scheduler.Schedulers;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -35,6 +43,7 @@ import org.springframework.web.server.ServerWebExchange;
 import org.springframework.web.server.WebFilterChain;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.boot.test.context.SpringBootTest.WebEnvironment.MOCK;
 
 /**
@@ -69,6 +78,76 @@ public class DecodeTransferMetadataReactiveFilterTest {
 	}
 
 	@Test
+	@DisplayName("Restore the subscribing thread immediately and release the exchange on cancellation")
+	void releaseCancelledExchange() {
+		ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/cancel"));
+		MetadataContext previous = MetadataContextHolder.get();
+		AtomicReference<MetadataContext> subscribed = new AtomicReference<>();
+		try {
+			Disposable subscription = metadataReactiveFilter.filter(exchange, ex -> Mono.defer(() -> {
+				subscribed.set(MetadataContextHolder.get());
+				return Mono.never();
+			})).subscribe();
+			try {
+				assertThat(exchange.getAttributes()).containsEntry(MetadataConstant.HeaderName.METADATA_CONTEXT, subscribed.get());
+				assertThat(subscribed.get()).isNotSameAs(previous);
+				assertThat(MetadataContextHolder.get()).isSameAs(previous);
+			}
+			finally {
+				subscription.dispose();
+			}
+			assertThat(exchange.getAttributes()).doesNotContainKey(MetadataConstant.HeaderName.METADATA_CONTEXT);
+		}
+		finally {
+			MetadataContextHolder.remove();
+		}
+	}
+
+	@Test
+	@DisplayName("Clear request metadata restored by a gateway plugin on a terminal worker")
+	void clearTerminalWorker() {
+		Scheduler worker = Schedulers.newSingle("gateway-terminal");
+		ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/response"));
+		AtomicReference<MetadataContext> current = new AtomicReference<>();
+		try {
+			metadataReactiveFilter.filter(exchange, ex -> Mono.<Void>fromRunnable(() -> {
+				current.set(ex.getAttribute(MetadataConstant.HeaderName.METADATA_CONTEXT));
+				MetadataContextHolder.set(current.get());
+			}).subscribeOn(worker)).block();
+
+			MetadataContext after = Mono.fromSupplier(MetadataContextHolder::get).subscribeOn(worker).block();
+			assertThat(current.get()).isNotNull().isNotSameAs(after);
+			assertThat(exchange.getAttributes()).doesNotContainKey(MetadataConstant.HeaderName.METADATA_CONTEXT);
+		}
+		finally {
+			worker.dispose();
+			MetadataContextHolder.remove();
+		}
+	}
+
+	@Test
+	@DisplayName("Release the exchange and restore the caller after completion and synchronous failure")
+	void releaseTerminatedExchange() {
+		ServerWebExchange exchange = MockServerWebExchange.from(MockServerHttpRequest.get("/done"));
+		MetadataContext previous = MetadataContextHolder.get();
+		try {
+			metadataReactiveFilter.filter(exchange, ex -> Mono.empty()).block();
+			assertThat(exchange.getAttributes()).doesNotContainKey(MetadataConstant.HeaderName.METADATA_CONTEXT);
+			assertThat(MetadataContextHolder.get()).isSameAs(previous);
+
+			RuntimeException failure = new IllegalStateException("failed");
+			assertThatThrownBy(() -> metadataReactiveFilter.filter(exchange, ex -> {
+				throw failure;
+			}).block()).isSameAs(failure);
+			assertThat(exchange.getAttributes()).doesNotContainKey(MetadataConstant.HeaderName.METADATA_CONTEXT);
+			assertThat(MetadataContextHolder.get()).isSameAs(previous);
+		}
+		finally {
+			MetadataContextHolder.remove();
+		}
+	}
+
+	@Test
 	public void test2() {
 		// Create mock WebFilterChain
 		WebFilterChain webFilterChain = serverWebExchange -> Mono.empty();
@@ -79,7 +158,7 @@ public class DecodeTransferMetadataReactiveFilterTest {
 				.build();
 		ServerWebExchange exchange = MockServerWebExchange.from(request);
 
-		metadataReactiveFilter.filter(exchange, webFilterChain);
+		metadataReactiveFilter.filter(exchange, webFilterChain).block();
 		assertThat(metadataLocalProperties.getContent().get("a")).isEqualTo("1");
 		assertThat(metadataLocalProperties.getContent().get("b")).isEqualTo("2");
 		assertThat(metadataLocalProperties.getContent().get("c")).isNull();

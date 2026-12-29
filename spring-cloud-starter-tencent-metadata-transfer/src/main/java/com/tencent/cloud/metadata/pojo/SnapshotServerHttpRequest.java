@@ -104,7 +104,8 @@ public final class SnapshotServerHttpRequest implements ServerHttpRequest {
 	}
 
 	/**
-	 * create SnapshotServerHttpRequest from ServerHttpRequest.
+	 * Copy request data used by metadata providers. Exchange attributes can hold
+	 * the entire request and response graph and are not needed for labels.
 	 *
 	 * @param request original request
 	 * @return snapshot
@@ -113,7 +114,6 @@ public final class SnapshotServerHttpRequest implements ServerHttpRequest {
 		return new Builder()
 				.method(request.getMethod())
 				.uri(request.getURI())
-				.attributes(request.getAttributes())
 				.path(request.getPath().value())
 				.headers(request.getHeaders())
 				.queryParams(request.getQueryParams())

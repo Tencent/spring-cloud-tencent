@@ -17,6 +17,8 @@
 
 package com.tencent.cloud.polaris.router.instrument.scg;
 
+import com.tencent.cloud.common.constant.MetadataConstant;
+import com.tencent.cloud.common.metadata.MetadataContext;
 import com.tencent.cloud.common.metadata.MetadataContextHolder;
 import com.tencent.cloud.metadata.provider.ReactiveMetadataProvider;
 import com.tencent.polaris.metadata.core.MetadataType;
@@ -43,14 +45,19 @@ public class RouterLabelGlobalFilter implements GlobalFilter, Ordered {
 	}
 
 	/**
-	 * Copied from ReactiveLoadBalancerClientFilter, and create new RequestData for passing router labels.
+	 * Prefer the decoded exchange context since a gateway worker can serve different requests.
 	 */
 	@Override
 	public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
-		MetadataContextHolder.get().getMetadataContainer(MetadataType.MESSAGE, false)
+		MetadataContext metadataContext = exchange.getAttribute(MetadataConstant.HeaderName.METADATA_CONTEXT);
+		if (metadataContext == null) {
+			metadataContext = MetadataContextHolder.get();
+		}
+		// Routing can outlive the request on the current worker. Keep only a snapshot.
+		metadataContext.getMetadataContainer(MetadataType.MESSAGE, false)
 				.setMetadataProvider(new ReactiveMetadataProvider(exchange.getRequest(),
 						CalleeMetadataContainerGroup.getStaticApplicationMetadataContainer()
-								.getRawMetadataStringValue(MetadataConstants.LOCAL_IP)));
+								.getRawMetadataStringValue(MetadataConstants.LOCAL_IP), true));
 		return chain.filter(exchange);
 	}
 }

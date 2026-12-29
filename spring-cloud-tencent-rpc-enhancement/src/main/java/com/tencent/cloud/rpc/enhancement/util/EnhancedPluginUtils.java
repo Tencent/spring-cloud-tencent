@@ -17,7 +17,10 @@
 
 package com.tencent.cloud.rpc.enhancement.util;
 
+import java.util.function.Supplier;
+
 import com.tencent.cloud.common.constant.ContextConstant;
+import com.tencent.cloud.common.metadata.MetadataContext;
 import com.tencent.cloud.common.metadata.MetadataContextHolder;
 import com.tencent.cloud.common.util.MetadataContextUtils;
 import com.tencent.cloud.rpc.enhancement.plugin.EnhancedPluginContext;
@@ -32,6 +35,31 @@ import com.tencent.polaris.metadata.core.MetadataType;
 public final class EnhancedPluginUtils {
 
 	private EnhancedPluginUtils() {
+	}
+
+	/**
+	 * Bind the exchange metadata only for the duration of this synchronous callback.
+	 * Each callback can run on a different worker with its own previous context.
+	 */
+	public static <T> T withMetadata(MetadataContext current, Supplier<T> callback) {
+		if (current == null) {
+			return callback.get();
+		}
+		MetadataContext previous = MetadataContextHolder.get();
+		try {
+			MetadataContextHolder.set(current);
+			return callback.get();
+		}
+		finally {
+			MetadataContextHolder.set(previous);
+		}
+	}
+
+	public static void withMetadata(MetadataContext current, Runnable callback) {
+		withMetadata(current, () -> {
+			callback.run();
+			return null;
+		});
 	}
 
 	public static EnhancedPluginContext createEnhancedPluginContext() {
